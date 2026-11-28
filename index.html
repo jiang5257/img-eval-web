@@ -132,12 +132,28 @@
 
   /* 结果 */
   .summary{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; padding:14px}
-  .verdict{margin:0; padding:10px 14px; border-top:1px solid var(--line-2); background:#fbfcfc; font-size:12.5px; color:var(--sub); line-height:1.55}
-  .verdict strong{color:var(--text); font-weight:650; font-variant-numeric:tabular-nums}
-  .verdict.ok{background:var(--ok-bg); color:#14603c}
-  .verdict.ok strong{color:var(--ok)}
-  .verdict.bad{background:var(--bad-bg); color:#7d2a26}
-  .verdict.bad strong{color:var(--bad)}
+  /* ---------- 顶部结论卡 ---------- */
+  .verdict{margin:0 0 12px; padding:0; border:1px solid var(--line-2); border-radius:10px; background:#fff; font-size:13px; color:var(--sub); line-height:1.6; overflow:hidden}
+  .verdict .vrow{display:flex; gap:14px; padding:14px 16px; align-items:flex-start}
+  .verdict .vnum{flex:0 0 auto; text-align:center; min-width:78px; padding:6px 8px; border-radius:8px; background:#f3f6f7}
+  .verdict .vnum b{display:block; font-size:30px; line-height:1.15; font-variant-numeric:tabular-nums; letter-spacing:-1px; color:var(--text)}
+  .verdict .vnum span{font-size:11px; color:var(--sub)}
+  .verdict .vmain{flex:1 1 auto; min-width:0}
+  .verdict .vmain strong{display:block; font-size:14.5px; color:var(--text); font-weight:650; margin-bottom:6px; line-height:1.45}
+  .verdict ul{margin:0; padding-left:16px; font-size:12.5px; line-height:1.7}
+  .verdict li b{font-weight:650; color:var(--text)}
+  .verdict .vacts{display:flex; gap:8px; flex-wrap:wrap; margin-top:10px}
+  .verdict.ok{background:var(--ok-bg); border-color:#bfe3d0}
+  .verdict.ok .vnum{background:#fff}
+  .verdict.ok .vnum b, .verdict.ok strong{color:var(--ok)}
+  .verdict.bad{background:var(--bad-bg); border-color:#f0cfcc}
+  .verdict.bad .vnum{background:#fff}
+  .verdict.bad .vnum b, .verdict.bad strong{color:var(--bad)}
+  @media (max-width:560px){
+    .verdict .vrow{flex-direction:column; gap:10px; padding:12px}
+    .verdict .vnum{min-width:0; display:flex; align-items:baseline; gap:6px; padding:4px 10px}
+    .verdict .vnum b{font-size:24px}
+  }
   .dirpad{display:grid; grid-template-columns:repeat(3,28px); grid-template-rows:repeat(3,28px); gap:4px; margin:6px 0 2px}
   .dirpad i{border:1px solid var(--line); border-radius:4px; background:#fbfcfc; display:grid; place-items:center; font-size:10px; color:var(--sub-2); font-style:normal}
   .dirpad i.on{background:var(--accent-weak); border-color:var(--accent); color:var(--accent); font-weight:700}
@@ -314,6 +330,20 @@
   .kv2 dt{color:var(--sub-2); white-space:nowrap}
   .kv2 dd{margin:0; color:var(--text)}
   .tag.sm{font-size:10.5px; padding:1px 6px}
+  /* ---------- 首屏上传区 ---------- */
+  .drop-lg{padding:34px 16px 32px}
+  .drop-lg strong{font-size:16px; margin-bottom:4px}
+  .drop .dsub{display:block; margin-top:8px; font-size:11px; color:#9aa5ad}
+  .altlinks{display:flex; flex-direction:column; gap:2px; margin-top:14px; padding-top:12px; border-top:1px dashed var(--line)}
+  .runrow{display:flex; align-items:center; gap:10px; margin-top:14px; padding-top:12px; border-top:1px dashed var(--line)}
+  .runrow .status{margin:0; flex:1 1 auto; font-size:12px}
+  .linkbtn{
+    background:none; border:0; padding:4px 0; text-align:left; font:12px/1.65 inherit;
+    color:var(--accent); cursor:pointer; border-radius:4px;
+  }
+  .linkbtn:hover{text-decoration:underline}
+  .linkbtn:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+
   /* ---------- 顶部功能导航：首屏四个入口 ---------- */
   .jump{
     max-width:1760px; margin:0 auto; padding:12px 22px 0;
@@ -423,27 +453,12 @@
 <header class="top">
   <div class="brand">
     <h1>生图评估台</h1>
-    <span class="ver">规则层 · v1.2</span>
-    <p>一批图出完，先筛掉该重做的</p>
+    <span class="ver">规则层 · v1.3</span>
+    <p>把出完的图拖进来，告诉你哪几张该重做</p>
   </div>
   <div class="top-spacer"></div>
   <div class="hint"><span class="dot" aria-hidden="true"></span>纯本地运行，图片不出浏览器 · Ctrl+Enter 开跑</div>
 </header>
-
-<nav class="jump" aria-label="四个入口">
-  <button class="jbtn hero" id="jDemo" type="button">
-    <b><i>1</i>先看示例</b><span>3 张图，1 秒出结果，不用选图</span>
-  </button>
-  <button class="jbtn" id="jBatch" type="button">
-    <b><i>2</i>检查我的图</b><span>一次拖一批，先筛该重做的</span>
-  </button>
-  <button class="jbtn" id="jRev" type="button">
-    <b><i>3</i>反推一张图</b><span>传一张，出提示词</span>
-  </button>
-  <button class="jbtn" id="jOpt" type="button">
-    <b><i>4</i>优化一句提示词</b><span>不用图，查七个槽位</span>
-  </button>
-</nav>
 
 <main>
   <!-- ============ 左栏 ============ -->
@@ -454,27 +469,33 @@
         <span id="fileCount" class="note" style="margin:0">0 张</span>
       </div>
       <div class="panel-b">
-        <div class="drop" id="drop" role="button" tabindex="0"
+        <div class="drop drop-lg" id="drop" role="button" tabindex="0"
              aria-label="选择或拖入图片，支持 PNG、JPG、WebP">
           <div class="ico" aria-hidden="true">＋</div>
-          <strong>点这里选图，或把图拖进来</strong>
-          <span>PNG / JPG / WebP，可一次多选；也可以 Ctrl+V 粘贴</span>
+          <strong>把图拖进来，或点这里选</strong>
+          <span>选完自动开始，不用再点按钮</span>
+          <span class="dsub">PNG / JPG / WebP · 可一次多张 · 也可 Ctrl+V 粘贴</span>
         </div>
         <input type="file" id="fileInput" accept="image/*" multiple class="sr">
         <div class="row-btns">
-          <button class="ghost sm" id="btnSample">载入示例（3 张）</button>
+          <button class="ghost sm" id="btnSample">没有图？载入 3 张示例</button>
           <button class="ghost sm" id="btnClear">清空</button>
         </div>
 
-        <div class="files" id="fileList" aria-live="polite">
-          <p class="empty-mini">还没有素材。每张图可配一段生成时的提示词，用来核对光位。</p>
+        <div class="altlinks">
+          <button class="linkbtn" id="jRev" type="button">只有一张图，想知道它该怎么写 → 反推提示词</button>
+          <button class="linkbtn" id="jOpt" type="button">还没出图，先看词写全没有 → 查提示词</button>
         </div>
-        <p class="note">提示词可选。填了才会做光位一致性判定（比对“从左/从下/逆光/均匀”这类描述）。</p>
 
-        <hr class="rule">
-        <button class="primary" id="btnRun" style="width:100%" disabled>开始分析</button>
+        <div class="files" id="fileList" aria-live="polite">
+          <p class="empty-mini">还没有素材</p>
+        </div>
+
+        <div class="runrow">
+          <button class="ghost sm" id="btnRun" disabled title="先选图">重新分析</button>
+          <span class="status" id="status" role="status" aria-live="polite"></span>
+        </div>
         <div class="progress" id="prog"><i></i></div>
-        <div class="status" id="status" role="status" aria-live="polite"></div>
       </div>
     </section>
 
@@ -550,13 +571,13 @@
       </div>
 
       <div id="emptyState" class="empty">
-        <strong>三步就出结果</strong>
-        <p class="sub">左边选图 → 点「开始分析」→ 看哪张该重做。手里没素材，先载入 3 张示例，一秒就能看到成品。</p>
+        <strong>把图拖进来就行</strong>
+        <p class="sub">选完自动开始，不用点按钮。手里没素材，先载入 3 张示例，一秒看到成品。</p>
         <button class="primary" id="btnEmptyDemo" type="button" style="margin:4px auto 20px; display:block; min-width:240px">载入 3 张示例，先看效果</button>
         <div class="steps">
-          <div class="step"><b>1 选图</b><span>点选、拖入或粘贴，可多张</span></div>
-          <div class="step"><b>2 贴提示词</b><span>核对光位，并反推、优化、重出</span></div>
-          <div class="step"><b>3 开始分析</b><span>13 项指标逐张出结果</span></div>
+          <div class="step"><b>1 拖图</b><span>点选、拖入或粘贴，可多张</span></div>
+          <div class="step"><b>2（可选）贴提示词</b><span>能核对光位、反推、重出</span></div>
+          <div class="step"><b>3 看结论</b><span>先说哪几张要重做，再说为什么</span></div>
         </div>
         <div class="caps">
           <i>尺寸 / 宽高比</i><i>曝光与剪切</i><i>Laplacian 清晰度</i><i>主色</i><i>色温</i><i>光位</i>
@@ -571,13 +592,13 @@
       </div>
 
       <div id="resultBody" hidden>
+        <div class="verdict" id="verdict" hidden></div>
         <div class="summary">
           <div class="stat"><div class="k">样本</div><div class="v" id="sCount">0<small>张</small></div></div>
           <div class="stat"><div class="k">需处理</div><div class="v" id="sBad">0<small>张</small></div></div>
           <div class="stat"><div class="k">清晰度中位数</div><div class="v" id="sSharp">—</div></div>
           <div class="stat"><div class="k">光位存疑</div><div class="v" id="sLight">—</div></div>
         </div>
-        <div class="verdict" id="verdict" hidden></div>
         <div class="batch" id="batch" hidden></div>
         <div class="tablewrap">
           <table id="tbl">
@@ -729,6 +750,7 @@
       fr.readAsDataURL(f);
     });
     renderList(); syncRunBtn();
+    scheduleAutoRun();
   }
 
   function removeItem(id){
@@ -832,7 +854,27 @@
     var ok = items.some(function(x){ return x.ready; }) && !running;
     el.run.disabled = !ok;
     // 没图时按钮上直接写清楚缺什么，省得新人对着灰按钮猜
-    if(!running) el.run.textContent = ok ? '开始分析' : '开始分析（先选图）';
+    if(!running) el.run.textContent = '重新分析';
+    el.run.title = ok ? '按当前提示词和设置重算一遍' : '先选图';
+  }
+
+  // 图和同类工具一致：选完自动跑，少一步点击就少一次困惑。
+  // 有人想先填提示词再跑也能接受——填完的结果会覆盖这一轮。
+  var autoT = 0, autoTries = 0;
+  function scheduleAutoRun(){
+    clearTimeout(autoT); autoTries = 0;
+    (function tick(){
+      autoT = setTimeout(function(){
+        if(running) return;
+        if(!items.length) return;
+        var allSettled = items.every(function(x){ return x.ready || x.error; });
+        if(!allSettled && autoTries < 80){ autoTries++; tick(); return; }
+        var ready = items.filter(function(x){ return x.ready; }).length;
+        if(!ready) return;
+        if(results.length === ready) return;
+        run();
+      }, 400);
+    })();
   }
 
   /* ---------------- 图像计算 ---------------- */
@@ -1440,6 +1482,18 @@
     $('#btnHtml').disabled = false;
     $('#btnSheet').disabled = false;
     syncRunBtn();
+
+    // 示例这条路要一步见成品：跑完自动展开第一行
+    if(demoPending){
+      demoPending = false;
+      var first = document.querySelector('#tbody tr[data-id]');
+      if(first) first.click();
+    }
+    // 窄屏单列时结果在上传区下面，跑完自动带过去，别让人找不到
+    if(window.innerWidth <= 720){
+      var rb = $('#resultBody');
+      if(rb) rb.scrollIntoView({ behavior:'smooth', block:'start' });
+    }
   }
 
   // 占位：让 flatBad 在 base 尚未算出时按 0 处理，真正判定在下面用 r.soft 覆盖
@@ -2328,37 +2382,86 @@
   }
 
   /* ---------------- 一句话结论 ---------------- */
+  function shortName(n){
+    var s = String(n || '').replace(/\.[a-z0-9]+$/i, '');
+    return s.length > 10 ? s.slice(0, 10) + '…' : s;
+  }
+
+  // 把指标翻译成「哪里不对 + 怎么改」，不出现阈值和参数名
+  function plainIssues(r){
+    var a = [];
+    if(r.lumaBad) a.push(r.m.mean < LUMA_LO
+      ? ['画面偏暗', '重出时加环境光，或在后期抬阴影']
+      : ['画面过亮', '收一档曝光，压高光']);
+    if(r.over)   a.push(['高光死白', '别让白墙、金属、灯直射；负向加 blown highlights']);
+    if(r.under)  a.push(['暗部死黑', '负向加 crushed blacks，提示词加 detail in shadows']);
+    if(r.clipBad) a.push(['某个颜色爆了', '降该色饱和，把通道压回 250 以下']);
+    if(r.soft)   a.push([r.flatBad ? '全图发糊' : '细节偏软', '主体描述加材质与边缘，重出时开高清修复，别靠放大']);
+    if(r.sizeBad) a.push(['尺寸不够', '按目标平台边长重出，别放大']);
+    if(r.light && r.light.code === 'bad') a.push(['光位跟要求不一样', '把光位写成主句，例如「左前方 45° 侧光，右侧留阴影」']);
+    if(r.dupOf && r.dupOf.length) a.push(['跟本批另一张重复', '同一次生成里挑一张，重复的别一起交']);
+    if(r.noiseBad) a.push(['暗部噪点多', '降 CFG，负向加 grainy, noise']);
+    if(r.castBad)  a.push(['整体偏色', '核对色温词，后期按灰点校正']);
+    if(r.blockBad) a.push(['有压缩块痕迹', '换 PNG 或质量 ≥95 重存']);
+    return a;
+  }
+
   function renderVerdict(){
     var v = $('#verdict');
     if(!v) return;
     if(!results.length){ v.hidden = true; return; }
-    var nLuma  = results.filter(function(r){ return r.lumaBad; }).length;
-    var nOver  = results.filter(function(r){ return r.over; }).length;
-    var nUnder = results.filter(function(r){ return r.under; }).length;
-    var nSoft  = results.filter(function(r){ return r.soft; }).length;
-    var nSize  = results.filter(function(r){ return r.sizeBad; }).length;
-    var nLight = results.filter(function(r){ return r.light.code === 'bad' || r.light.code === 'warn'; }).length;
-    var flag = results.filter(isFlagged).length;
 
-    var reasons = [];
-    if(nSoft)  reasons.push('偏软 ' + nSoft);
-    if(nLight) reasons.push('光位存疑 ' + nLight);
-    if(nOver)  reasons.push('高光剪切 ' + nOver);
-    if(nUnder) reasons.push('阴影剪切 ' + nUnder);
-    if(nLuma)  reasons.push('曝光越界 ' + nLuma);
-    if(nSize)  reasons.push('尺寸偏小 ' + nSize);
-    reasons = reasons.slice(0, 3);
+    var flagged = results.filter(isFlagged);
+    var flag = flagged.length;
+    var okN = results.length - flag;
+    var html = '';
 
-    v.hidden = false;
     if(!flag){
       v.className = 'verdict ok';
-      v.innerHTML = '<strong>' + results.length + ' 张全部通过</strong>规则层没发现曝光、剪切、清晰度、尺寸或光位问题，可直接进人工终审。';
+      html = '<div class="vrow"><div class="vnum"><b>' + results.length + '</b><span>张全部通过</span></div>'
+        + '<div class="vmain"><strong>这批图可以直接用</strong>'
+        + '曝光、剪切、清晰度、尺寸、光位都没查出问题。手指、脸、画面对不对得上词，机器算不了，得你自己扫一眼。'
+        + '<div class="vacts"><button class="ghost sm" id="vHtml" type="button">导出报告，发给人看</button></div>'
+        + '</div></div>';
     } else {
+      // 按「几张嘴犯同一个毛病」聚合，最多列 3 条，每条给改法
+      var map = {}, order = [];
+      flagged.forEach(function(r){
+        plainIssues(r).forEach(function(p){
+          if(!map[p[0]]){ map[p[0]] = { fix: p[1], names: [] }; order.push(p[0]); }
+          if(map[p[0]].names.length < 3) map[p[0]].names.push(shortName(r.name));
+        });
+      });
+      var lines = order.map(function(k){ return { t: k, fix: map[k].fix, names: map[k].names }; })
+        .sort(function(a, b){ return b.names.length - a.names.length; })
+        .slice(0, 3);
+
       v.className = 'verdict bad';
-      v.innerHTML = '<strong>' + flag + ' / ' + results.length + ' 张需要处理</strong>'
-        + (reasons.length ? '，主因是' + reasons.join('、') + '。' : '。')
-        + ' 点「仅看异常」只留这几张。';
+      html = '<div class="vrow"><div class="vnum"><b>' + flag + '</b><span>张要重做</span></div>'
+        + '<div class="vmain"><strong>' + results.length + ' 张里 ' + flag + ' 张建议重出，' + okN + ' 张可以先用</strong>';
+      if(lines.length){
+        html += '<ul>' + lines.map(function(l){
+          return '<li><b>' + esc(l.names.join('、')) + '</b> ' + esc(l.t) + ' → ' + esc(l.fix) + '</li>';
+        }).join('') + '</ul>';
+      }
+      html += '<div class="vacts">'
+        + '<button class="ghost sm" id="vOnly" type="button">只看这 ' + flag + ' 张</button>'
+        + '<button class="ghost sm" id="vHtml" type="button">导出报告，发给人看</button>'
+        + '</div></div></div>';
     }
+
+    v.innerHTML = html;
+    v.hidden = false;
+
+    var bo = $('#vOnly');
+    if(bo) bo.addEventListener('click', function(){
+      setOnlyBad(true);
+      var t = $('#tbl');
+      if(t) t.scrollIntoView({ behavior:'smooth', block:'start' });
+      toast('已只留这 ' + flag + ' 张，再点一次按钮可看全部');
+    });
+    var bh = $('#vHtml');
+    if(bh) bh.addEventListener('click', exportHtml);
   }
 
   function setOnlyBad(on){
@@ -2559,7 +2662,7 @@
         it.ready = true; it.img = im;
         left--;
         renderList(); syncRunBtn();
-        if(left === 0) toast('已载入 3 张示例，可直接点「开始分析」');
+        if(left === 0) toast('已载入 3 张示例，正在自动分析…');
       };
       im.onerror = function(){ left--; it.error = '示例生成失败'; };
       im.src = s.url;
@@ -2607,7 +2710,6 @@
   });
 
   el.run.addEventListener('click', run);
-  $('#btnSample').addEventListener('click', loadSamples);
   $('#btnClear').addEventListener('click', function(){
     items.forEach(function(x){ if(String(x.url).indexOf('blob:') === 0) URL.revokeObjectURL(x.url); });
     items = []; results = []; lastKey = ''; running = false;
@@ -2638,49 +2740,27 @@
   $('#btnHtml').addEventListener('click', exportHtml);
   bindZoom();
 
-  /* ================= 顶部四个入口 ================= */
-  // 1 先看示例：载入 → 自动跑 → 自动展开第一行，一步看到成品
+  /* ================= 入口与快捷动作 ================= */
+  // 载入示例 → 自动跑 → 跑完自动展开第一行，一步看到成品
+  var demoPending = false;
   function demoRun(){
+    demoPending = true;
     loadSamples();
+    scheduleAutoRun();
     toast('载入 3 张示例…');
-    var t0 = Date.now();
-    var iv = setInterval(function(){
-      var allReady = items.length && items.every(function(x){ return x.ready || x.error; });
-      if(allReady && !el.run.disabled && !running){
-        clearInterval(iv); run();
-        var iv2 = setInterval(function(){
-          if(/完成|失败/.test(el.status.textContent)){
-            clearInterval(iv2);
-            var row = document.querySelector('#tbody tr:not(.detail)');
-            if(row) row.click();
-          }
-        }, 150);
-      }
-      if(Date.now() - t0 > 9000) clearInterval(iv);
-    }, 120);
   }
-  $('#jDemo').addEventListener('click', demoRun);
+  $('#btnSample').addEventListener('click', demoRun);
   if($('#btnEmptyDemo')) $('#btnEmptyDemo').addEventListener('click', demoRun);
 
-  // 2 检查我的图：滚到上传区并聚焦，不做别的
-  $('#jBatch').addEventListener('click', function(){
-    var d = $('#drop');
-    if(d){
-      d.scrollIntoView({ behavior:'smooth', block:'center' });
-      setTimeout(function(){ d.focus(); }, 350);
-    }
-    toast('把图拖进虚线框，或点它选图');
-  });
-
-  // 3 反推一张图
+  // 反推一句 / 查提示词：点完直接给东西，不做「只滚动」这种空动作
   $('#jRev').addEventListener('click', function(){ openRev(); });
 
-  // 4 优化一句提示词
   $('#jOpt').addEventListener('click', function(){
     var t = $('#optIn');
     if(t){
       t.scrollIntoView({ behavior:'smooth', block:'center' });
       setTimeout(function(){ t.focus(); }, 350);
+      toast('在下面的框里写一句，点「体检这段提示词」');
     }
   });
 
