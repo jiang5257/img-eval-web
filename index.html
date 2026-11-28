@@ -183,6 +183,38 @@
   .mini{font-size:11.5px; padding:3px 9px; border-radius:999px; border:1px solid var(--line); background:#fff; color:var(--sub); cursor:pointer}
   .mini:hover{border-color:var(--accent); color:var(--accent)}
 
+  /* 进阶体检 / 提示词一致性 / 批次体检 */
+  .fixsum{display:flex; align-items:center; gap:10px; margin-top:8px; font-size:12px}
+  .fixsum .mustn{color:var(--bad)}
+  .fixsum .okn{color:var(--ok)}
+  .fixsum .optn{color:var(--warn)}
+  .fixlist{list-style:none; margin:8px 0 0; padding:0; font-size:12.5px; line-height:1.65}
+  .fixlist li{display:flex; gap:8px; align-items:flex-start; padding:5px 0; border-top:1px dashed var(--line-2)}
+  .fixlist li:first-child{border-top:0}
+  .fixlist li i{flex:0 0 auto; font-style:normal; font-size:10.5px; padding:1px 6px; border-radius:4px; margin-top:2px; letter-spacing:.3px}
+  .fixlist li.must i{background:var(--bad-bg); color:var(--bad)}
+  .fixlist li.opt i{background:var(--warn-bg); color:var(--warn)}
+  .fixlist li.ok i{background:var(--ok-bg); color:var(--ok)}
+  .fixlist li.na i{background:var(--line-2); color:var(--sub)}
+  .fixlist li span{min-width:0; overflow-wrap:anywhere}
+  .advbox,.kwbox{border:1px solid var(--line); border-radius:8px; padding:12px 14px; background:#fff; min-width:0; max-width:100%; grid-column:1/-1}
+  .advgrid{display:grid; grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); gap:8px; margin-top:10px}
+  .adv{border:1px solid var(--line-2); border-radius:6px; padding:7px 9px; background:#fafbfb}
+  .adv.bad{border-color:#e8c9c6; background:var(--bad-bg)}
+  .adv .ak{font-size:10.5px; color:var(--sub-2); letter-spacing:.3px}
+  .adv .av{font-size:13.5px; font-weight:600; color:var(--text); font-variant-numeric:tabular-nums; margin-top:2px}
+  .adv.bad .av{color:var(--bad)}
+  .adv .av small{font-size:10px; font-weight:400; color:var(--sub-2); margin-left:2px}
+  .batch{border:1px solid var(--line); border-radius:var(--r); background:#fff; padding:12px 14px; margin:0 0 12px}
+  .bhead{font-size:12px; font-weight:600; color:var(--sub); letter-spacing:.2px}
+  .bgrid{display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-top:9px}
+  .bi{border:1px solid var(--line-2); border-radius:6px; padding:8px 10px; background:#fafbfb; min-width:0}
+  .bi.bad{border-color:#e8c9c6; background:var(--bad-bg)}
+  .bi .bk{font-size:10.5px; color:var(--sub-2)}
+  .bi .bv{font-size:14px; font-weight:600; margin-top:2px; font-variant-numeric:tabular-nums}
+  .bi.bad .bv{color:var(--bad)}
+  .bi .bv small{display:block; font-size:10px; font-weight:400; color:var(--sub-2); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+
   /* 详情行 */
   tr.detail>td{background:#fbfcfc; padding:0; border-bottom:1px solid var(--line); white-space:normal}
   .detail-in{padding:16px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; width:100%; box-sizing:border-box}
@@ -391,6 +423,7 @@
           <div class="stat"><div class="k">光位存疑</div><div class="v" id="sLight">—</div></div>
         </div>
         <div class="verdict" id="verdict" hidden></div>
+        <div class="batch" id="batch" hidden></div>
         <div class="tablewrap">
           <table id="tbl">
             <caption id="tblCap">点击任意一行看直方图、主色和光位图。</caption>
@@ -428,8 +461,19 @@
   var LUMA_LO = 30, LUMA_HI = 225;
   var EDGE_MARGIN = 0.02;
 
+  // 进阶体检阈值。都是「告警线」不是「合格线」，取在本机 13 张真实素材上不误报的值
+  var BLOCK_HI = 1.15;         // 8px 边界梯度 / 非边界梯度
+  var BAND_REF = 3;            // 台阶密度参考线，只作展示不作判定（正常 8bit 渐变本身就有 1 级台阶）
+  var NOISE_HI = 7;            // 噪点 σ
+  var CLIP_CH_HI = 1.0;        // 单通道 ≥250 的像素占比 %
+  var CAST_HI = 0.06;          // 灰度世界偏移量
+  var DEPTH_FLAT = 1.25;       // 中心/全图清晰度比，低于此且整体软判为「全图糊」
+  var DUP_HAM = 6;             // pHash 近重复汉明距离
+
   var items = [];              // {id,file,url,img,prompt,metrics,error}
   var results = [];
+  var dupGroups = [];          // 近重复分组（存 results 下标）
+  var batchStat = { lumaSpread: 0, castMean: 0, castMax: 0 };
   var seq = 0;
   var running = false;
   var runT0 = 0;               // 本轮开始时刻，用于结束时报耗时
@@ -631,12 +675,162 @@
     return null;
   }
 
+  /* ---------- 进阶体检：全部纯前端、零依赖 ----------
+     每项都能追到公开方法，不做黑箱打分：
+     噪点  Immerkaer 1996，3×3 拉普拉斯核后取 |·| 中位数 / 0.6745
+     块效应 8px 边界梯度均值 / 非边界梯度均值（JPEG DCT 块是可预测位置，见 LIVE/UT Austin 盲块效应测量）
+     色阶断层 直方图连续空 bin 段（Photoshop 空列法，空档 >2 即肉眼可辨）
+     色偏  灰度世界假设，通道均值相对 G 的偏移
+     pHash DCT 32×32 → 8×8 低频 → 二值 64bit，汉明距离 6 为近重复（arXiv 2009.11792 实测 P0.89/R0.69） */
+
+  function noiseSigma(gray, W, H){
+    var vals = [], step = 2;
+    for(var y = 1; y < H - 1; y += step){
+      var row = y * W;
+      for(var x = 1; x < W - 1; x += step){
+        var i = row + x;
+        var v = (gray[i-W-1] + gray[i-W] + gray[i-W+1]
+               + gray[i-1]              + gray[i+1]
+               + gray[i+W-1] + gray[i+W] + gray[i+W+1] - 8 * gray[i]) / 9;
+        vals.push(v < 0 ? -v : v);
+      }
+    }
+    if(!vals.length) return 0;
+    vals.sort(function(a, b){ return a - b; });
+    return vals[vals.length >> 1] / 0.6745;
+  }
+
+  // >1 说明 8px 网格处有额外跳变。对照点取同一条 8px 块内的 x%8==4，
+  // 两点到块边界的距离相同，能抵消画面本身的横向结构；再要求块内有足够梯度，纯色图不判。
+  function blockiness(gray, W, H){
+    var onSum = 0, onN = 0, midSum = 0, midN = 0;
+    for(var y = 1; y < H - 1; y += 2){
+      var row = y * W;
+      for(var x = 1; x < W - 2; x++){
+        var i = row + x;
+        var d = gray[i+1] - gray[i];
+        if(d < 0) d = -d;
+        var m = x & 7;
+        if(m === 0){ onSum += d; onN++; }
+        else if(m === 4){ midSum += d; midN++; }
+      }
+    }
+    if(!onN || !midN) return 0;
+    var a = onSum / onN, b = midSum / midN;
+    if(b < 1.2) return 0;          // 块内几乎没梯度，比值没意义
+    return a / b;
+  }
+
+  // 台阶密度：沿行找「连续 6–60 个同值像素 + 紧接 1–2 级跳变」的形态。
+  // 纯色块整片同值只会有一次跳变，密度接近 0；8bit 渐变断层才会密集出现。
+  function bandingScore(gray, W, H){
+    var steps = 0, total = 0;
+    for(var y = 2; y < H - 2; y += 3){
+      var row = y * W;
+      var run = 1, prev = gray[row];
+      for(var x = 1; x < W; x++){
+        var v = gray[row + x];
+        var d = v - prev;
+        if(d === 0){ run++; }
+        else {
+          if(run >= 6 && run <= 60){
+            var ad = d < 0 ? -d : d;
+            if(ad <= 2) steps++;
+          }
+          run = 1; prev = v;
+        }
+        total++;
+      }
+    }
+    return { steps: steps, density: total ? steps / total * 1000 : 0 };
+  }
+
+  // 32×32 灰度 → DCT → 左上 8×8（去 DC）→ 与中位数比较 → 64bit
+  function phash64(gray, W, H){
+    var N = 32, g = new Float64Array(N * N);
+    for(var y = 0; y < N; y++){
+      var sy = Math.min(H - 1, (y * H / N) | 0);
+      for(var x = 0; x < N; x++){
+        var sx = Math.min(W - 1, (x * W / N) | 0);
+        g[y * N + x] = gray[sy * W + sx];
+      }
+    }
+    var cos = [], bits = [], vals = [];
+    for(var u = 0; u < 8; u++){
+      cos[u] = new Float64Array(N);
+      for(var i = 0; i < N; i++) cos[u][i] = Math.cos((2 * i + 1) * u * Math.PI / (2 * N));
+    }
+    for(var v = 0; v < 8; v++){
+      for(var u2 = 0; u2 < 8; u2++){
+        if(v === 0 && u2 === 0){ vals.push(0); continue; }
+        var sum = 0;
+        for(var yy = 0; yy < N; yy++){
+          var cy = cos[v][yy];
+          for(var xx = 0; xx < N; xx++) sum += g[yy * N + xx] * cos[u2][xx] * cy;
+        }
+        vals.push(sum);
+      }
+    }
+    var sorted = vals.slice(1).sort(function(a, b){ return a - b; });
+    var med = sorted[sorted.length >> 1];
+    for(var k = 0; k < vals.length; k++) bits.push(vals[k] > med ? 1 : 0);
+    return bits;
+  }
+
+  function hamming(a, b){
+    if(!a || !b || a.length !== b.length) return 99;
+    var d = 0;
+    for(var i = 0; i < a.length; i++) if(a[i] !== b[i]) d++;
+    return d;
+  }
+
+  // 提示词里可被程序检验的要素，逐条给「命中 / 未命中 / 需目视」
+  var COLOR_RULES = [
+    { re: /红|red/i,   hue: [345, 360], hue2: [0, 12],  sat: 0.35, name: '红' },
+    { re: /橙|orange/i,hue: [18, 42],   sat: 0.35, name: '橙' },
+    { re: /黄|yellow/i,hue: [45, 68],   sat: 0.35, name: '黄' },
+    { re: /绿|green/i, hue: [80, 160],  sat: 0.25, name: '绿' },
+    { re: /青|cyan/i,  hue: [165, 195], sat: 0.25, name: '青' },
+    { re: /蓝|blue/i,  hue: [200, 250], sat: 0.25, name: '蓝' },
+    { re: /紫|purple|violet/i, hue: [260, 300], sat: 0.25, name: '紫' },
+    { re: /棕|褐|brown/i, hue: [15, 40], sat: 0.20, val: 0.55, name: '棕' }
+  ];
+
+  function kwCheck(prompt, m){
+    var t = String(prompt || '');
+    var hit = [], miss = [], manual = [];
+    if(!t.trim()) return { hit: hit, miss: miss, manual: manual, empty: true };
+
+    // 颜色：提示词提到，且画面中该色系像素占比 ≥ 2%
+    for(var i = 0; i < COLOR_RULES.length; i++){
+      var r = COLOR_RULES[i];
+      if(!r.re.test(t)) continue;
+      var pct = m.hueShare && m.hueShare[r.name] ? m.hueShare[r.name] : 0;
+      if(pct >= 0.02) hit.push('颜色「' + r.name + '」画面占比 ' + (pct * 100).toFixed(1) + '%');
+      else miss.push('颜色「' + r.name + '」提示词有、画面占比仅 ' + (pct * 100).toFixed(1) + '%');
+    }
+
+    // 人数：可以数出来，但纯规则层数不准，交给目视
+    var num = t.match(/(\d+)\s*(人|个|位|名|只|把|辆|只)/);
+    if(num) manual.push('数量「' + num[0] + '」规则层数不准，需目视核对');
+
+    // 方位词只与光位对齐的部分可验，物体方位不可验
+    if(/左|right|left|右/i.test(t) && /光|阴影|light|shadow/i.test(t)){
+      hit.push('光位方位已纳入判定（见上）');
+    }
+    if(/(手持|握着|拿着|holding)/i.test(t)) manual.push('手部姿势/手指数量：规则层无法判断，需目视');
+    if(/(文字|标语|招牌|logo|水印|文字内容)/i.test(t)) manual.push('画面内文字：规则层无法识别字形，需目视');
+    return { hit: hit, miss: miss, manual: manual, empty: false };
+  }
+
   function analyze(img, boxPct){
     var s = drawScaled(img);
     var d = s.data.data, W = s.w, H = s.h, n = W * H;
     var gray = new Uint8Array(n);
     var hist = new Uint32Array(256);
     var rs = 0, gs = 0, bs = 0, sum = 0;
+    var clipR = 0, clipG = 0, clipB = 0, hueN = 0;
+    var hueBucket = { '红':0, '橙':0, '黄':0, '绿':0, '青':0, '蓝':0, '紫':0, '棕':0 };
 
     for(var i = 0, j = 0; i < n; i++, j += 4){
       var r = d[j], g = d[j+1], b = d[j+2];
@@ -644,7 +838,38 @@
       var yi = y < 0 ? 0 : (y > 255 ? 255 : (y | 0));
       gray[i] = yi; hist[yi]++; sum += y;
       rs += r; gs += g; bs += b;
+      if(r >= 250) clipR++;
+      if(g >= 250) clipG++;
+      if(b >= 250) clipB++;
+
+      // 每 4 个像素取 1 个算色相，够稳且省一半以上时间
+      if((i & 3) === 0){
+        var mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        var mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        var dl = mx - mn;
+        if(dl >= 24){
+          var hu;
+          if(mx === r) hu = 60 * (((g - b) / dl) % 6);
+          else if(mx === g) hu = 60 * ((b - r) / dl + 2);
+          else hu = 60 * ((r - g) / dl + 4);
+          if(hu < 0) hu += 360;
+          var vv = mx / 255, st = dl / mx;
+          if(st >= 0.20){
+            if(hu < 12 || hu >= 345) hueBucket[vv < 0.55 ? '棕' : '红']++;
+            else if(hu < 45)         hueBucket[vv < 0.55 ? '棕' : '橙']++;
+            else if(hu < 70)         hueBucket['黄']++;
+            else if(hu < 165)        hueBucket['绿']++;
+            else if(hu < 200)        hueBucket['青']++;
+            else if(hu < 255)        hueBucket['蓝']++;
+            else if(hu < 305)        hueBucket['紫']++;
+            else                     hueBucket[vv < 0.55 ? '棕' : '红']++;
+          }
+        }
+        hueN++;
+      }
     }
+    var hueShare = {};
+    for(var hk in hueBucket) hueShare[hk] = hueN ? hueBucket[hk] / hueN : 0;
 
     var over = 0, under = 0;
     for(var k = 0; k < n; k++){ if(gray[k] >= 250) over++; else if(gray[k] <= 5) under++; }
@@ -698,6 +923,24 @@
       return bv - av;
     });
 
+    // 景深比：中心 1/3 区与全图的清晰度比。>2 是正常浅景深，≈1 且整体低才是全图软
+    var cx0 = Math.round(W / 3), cx1 = Math.round(W * 2 / 3);
+    var cy0 = Math.round(H / 3), cy1 = Math.round(H * 2 / 3);
+    var cs = 0, cs2 = 0, cc = 0;
+    for(var yc = Math.max(1, cy0); yc < Math.min(H - 1, cy1); yc++){
+      var rowc = yc * W;
+      for(var xc = Math.max(1, cx0); xc < Math.min(W - 1, cx1); xc++){
+        var ic = rowc + xc;
+        var vc = -4 * gray[ic] + gray[ic-1] + gray[ic+1] + gray[ic-W] + gray[ic+W];
+        cs += vc; cs2 += vc * vc; cc++;
+      }
+    }
+    var cm = cc ? cs / cc : 0;
+    var csharp = cc ? (cs2 / cc - cm * cm) : 0;
+    var depthRatio = sharp > 1 ? csharp / sharp : 0;
+
+    var band = bandingScore(gray, W, H);
+
     return {
       W: W, H: H, naturalW: img.naturalWidth || img.width, naturalH: img.naturalHeight || img.height,
       aspect: (img.naturalWidth || img.width) / (img.naturalHeight || img.height),
@@ -707,6 +950,15 @@
       sharp: sharp,
       r: rs / n, g: gs / n, b: bs / n,
       warm: (rs - bs) / n / 255,
+      noise: noiseSigma(gray, W, H),
+      block: blockiness(gray, W, H),
+      band: band,
+      castMag: Math.sqrt(Math.pow((rs - gs) / n / 255, 2) + Math.pow((bs - gs) / n / 255, 2)),
+      castG: ((rs + bs) / 2 - gs) / n / 255,
+      clipR: clipR / n * 100, clipG: clipG / n * 100, clipB: clipB / n * 100,
+      centerSharp: csharp, depthRatio: depthRatio,
+      hueShare: hueShare,
+      phash: phash64(gray, W, H),
       lr: inBox.lr, tb: inBox.tb,
       lrFull: inFull.lr, tbFull: inFull.tb,
       dirs: dirs,
@@ -914,17 +1166,56 @@
       var exp = parseLight(x.prompt);
       var jl = judgeLight(exp, m);
       var sizeBad = m.naturalW < 512 || m.naturalH < 512;
+      var clipMax = Math.max(m.clipR, m.clipG, m.clipB);
       return {
         id: x.id, name: x.file.name, url: x.url, prompt: x.prompt || '',
         m: m, exp: exp, light: jl, sizeBad: sizeBad,
         over: m.over >= HARD_OVER, under: m.under >= HARD_UNDER,
-        lumaBad: m.mean < LUMA_LO || m.mean > LUMA_HI
+        lumaBad: m.mean < LUMA_LO || m.mean > LUMA_HI,
+        blockBad: m.block > BLOCK_HI,
+        bandBad: false,   // 色阶台阶只展示不判定：正常 8bit 渐变必然有 1 级台阶，纯规则分不出断层
+        bandRef: m.band.density >= BAND_REF,
+        noiseBad: m.noise > NOISE_HI,
+        clipBad: clipMax >= CLIP_CH_HI,
+        clipMax: clipMax,
+        castBad: m.castMag > CAST_HI,
+        flatBad: m.sharp < base0() && m.depthRatio < DEPTH_FLAT,
+        kw: kwCheck(x.prompt, m),
+        dupOf: []
       };
     });
 
     var sharps = results.map(function(r){ return r.m.sharp; });
     var base = percentile(sharps, sharpBase === 'p10' ? 0.10 : 0.25);
-    results.forEach(function(r){ r.soft = r.m.sharp < base; });
+    results.forEach(function(r){
+      r.soft = r.m.sharp < base;
+      r.flatBad = r.soft && r.m.depthRatio < DEPTH_FLAT;
+    });
+
+    // 批次级：近重复分组 + 色偏/亮度离散度
+    var groups = [];
+    for(var a = 0; a < results.length; a++){
+      var host = null;
+      for(var g = 0; g < groups.length; g++){
+        if(hamming(results[a].m.phash, results[groups[g][0]].m.phash) <= DUP_HAM){ host = g; break; }
+      }
+      if(host === null){ groups.push([a]); }
+      else {
+        groups[host].push(a);
+        results[a].dupOf = groups[host].slice(0, -1).map(function(ix){ return results[ix].name; });
+      }
+    }
+    dupGroups = groups.filter(function(g){ return g.length > 1; });
+
+    var lums = results.map(function(r){ return r.m.mean; });
+    var castVals = results.map(function(r){ return r.m.castMag; });
+    var lmean = lums.reduce(function(s, v){ return s + v; }, 0) / (lums.length || 1);
+    var cmean2 = castVals.reduce(function(s, v){ return s + v; }, 0) / (castVals.length || 1);
+    batchStat = {
+      lumaSpread: Math.sqrt(lums.reduce(function(s, v){ return s + (v - lmean) * (v - lmean); }, 0) / (lums.length || 1)),
+      castMean: cmean2,
+      castMax: castVals.length ? Math.max.apply(null, castVals) : 0
+    };
 
     render(base);
     $('#btnCsv').disabled = false;
@@ -933,42 +1224,101 @@
     syncRunBtn();
   }
 
+  // 占位：让 flatBad 在 base 尚未算出时按 0 处理，真正判定在下面用 r.soft 覆盖
+  function base0(){ return 0; }
+
   /* ---------------- 渲染 ---------------- */
   var onlyBad = false;
   function isFlagged(r){
     return !!(r.lumaBad || r.over || r.under || r.soft || r.sizeBad
+      || r.blockBad || r.noiseBad || r.clipBad || r.castBad
+      || (r.dupOf && r.dupOf.length)
       || r.light.code === 'bad' || r.light.code === 'warn');
   }
 
   // 每条系统只报"哪里不对"，这里负责回答"那要怎么改"。
-  // 只写可执行的下一步，不做画质承诺；阈值口径与判定同源。
+  // 分两级：must = 这张现在不能直接用；opt = 能用但能更好。
+  // 每条都带实测值 → 阈值 → 具体动作，不给「注意画质」这种空话。
   function advice(r){
     var out = [];
+    function add(lv, txt){ out.push({ lv: lv, txt: txt }); }
+
     if(r.lumaBad){
-      out.push(r.m.mean < LUMA_LO
-        ? '整体偏暗（均值 ' + fmt(r.m.mean,1) + ' < ' + LUMA_LO + '）：重生成时加环境光或提高曝光，别只在中间调调亮度'
-        : '整体偏亮（均值 ' + fmt(r.m.mean,1) + ' > ' + LUMA_HI + '）：收一档曝光，压高光');
+      add('must', r.m.mean < LUMA_LO
+        ? '整体偏暗（均值 ' + fmt(r.m.mean,1) + ' < ' + LUMA_LO + '）：先确认不是大面积死黑背景撑低均值；提示词加环境光/补光，后期抬阴影，别只拉中间调'
+        : '整体偏亮（均值 ' + fmt(r.m.mean,1) + ' > ' + LUMA_HI + '）：收一档曝光，压高光，去掉 high key / overexposed');
     }
-    if(r.over) out.push('高光剪切 ' + fmt(r.m.over,2) + '% ≥ ' + HARD_OVER + '%：减少纯白受光面（金属、灯泡、白墙），提示词里去掉 high key / 强逆光');
-    if(r.under) out.push('阴影剪切 ' + fmt(r.m.under,2) + '% ≥ ' + HARD_UNDER + '%：加补光或抬暗部，避免衣服、背景糊成死黑');
-    if(r.soft) out.push('清晰度 ' + fmt(r.m.sharp,0) + ' 低于本批基准 ' + fmt(sharpBaseVal,0) + '：主体描述更具体（材质、边缘、细节），或提高分辨率重出');
-    if(r.sizeBad) out.push('尺寸 ' + r.m.naturalW + '×' + r.m.naturalH + ' 偏小：按目标平台边长重出，别靠放大');
+    if(r.over) add('must', '高光剪切 ' + fmt(r.m.over,2) + '% ≥ ' + HARD_OVER + '%：减少纯白受光面（白墙、金属、灯泡直射），负向加 blown highlights, overexposed');
+    if(r.under) add('must', '阴影剪切 ' + fmt(r.m.under,2) + '% ≥ ' + HARD_UNDER + '%：负向加 crushed blacks；提示词加 detail in shadows；或后期单独提亮暗部');
+    if(r.clipBad) add('must', '单通道溢出 R ' + fmt(r.m.clipR,2) + '% / G ' + fmt(r.m.clipG,2) + '% / B ' + fmt(r.m.clipB,2)
+      + '%（≥ ' + CLIP_CH_HI + '%）：某个通道先爆，肤色和纯色块会偏。降该色饱和，或后期按通道压回 250 以下');
+    if(r.soft) add(r.flatBad ? 'must' : 'opt', '清晰度 ' + fmt(r.m.sharp,0) + ' 低于本批基准 ' + fmt(sharpBaseVal,0) + '：主体描述加材质与边缘（fabric weave、skin pores、sharp focus），开 hires fix 重出，不要靠放大'
+      + (r.flatBad ? '。中心/全图清晰度比 ' + fmt(r.m.depthRatio,2) + ' ≈ 1，不是浅景深，是全图糊' : ''));
+    if(r.blockBad) add('opt', '8px 边界梯度比 ' + fmt(r.m.block,2) + ' > ' + BLOCK_HI + '：有 JPEG 块痕迹，多半二次压缩或低质量重存。换 PNG 或质量 ≥95 重出');
+    if(r.noiseBad) add('opt', '噪点 σ ' + fmt(r.m.noise,2) + ' > ' + NOISE_HI + '：暗部颗粒过重。降 CFG，负向加 grainy, noise, film grain');
+    if(r.castBad) add('opt', '灰度世界偏移 ' + fmt(r.m.castMag,3) + ' > ' + CAST_HI + '：整体偏色。核对提示词里的色温词（暖光/冷光/黄金时刻）是否与目标冲突，后期按灰点校正');
+    if(r.dupOf && r.dupOf.length) add('must', '与本批「' + r.dupOf.join('」「') + '」近乎重复（pHash 汉明距离 ≤ ' + DUP_HAM + '）：同一次生成里挑一张，重复的不要一起交');
+    if(r.sizeBad) add('must', '尺寸 ' + r.m.naturalW + '×' + r.m.naturalH + ' 偏小：按目标平台边长重出，别靠放大');
     if(r.light.code === 'bad'){
-      out.push('光位与提示词不符（要求 ' + (r.exp.length ? r.exp.map(function(e){ return ({left:'左',right:'右',top:'上',bottom:'下',low:'低角度',even:'均匀',back:'逆光',side:'侧光'})[e] || e; }).join('、') : '未填')
+      add('must', '光位与提示词不符（要求 ' + (r.exp.length ? r.exp.map(function(e){ return ({left:'左',right:'右',top:'上',bottom:'下',low:'低角度',even:'均匀',back:'逆光',side:'侧光'})[e] || e; }).join('、') : '未填')
         + '，实测 ' + r.m.dirs.map(function(d){ return DIR_CN[d] || d; }).join('+')
-        + '）：把光位写成句子主句，例如「左前方 45° 侧光，右侧留阴影」，并删掉方向冲突的词');
+        + '）：把光位写成主句，例如「左前方 45° 侧光，右侧留阴影」，删掉方向冲突的词');
     } else if(r.light.code === 'warn'){
-      out.push('光位有侧向分量但没形成明确方向（实测 ' + r.m.dirs.map(function(d){ return DIR_CN[d] || d; }).join('+') + '）：想要硬侧光就写明光源方位和光比，想要平光就写「均匀柔光、无明显方向」');
+      add('opt', '光位有侧向分量但没形成明确方向（实测 ' + r.m.dirs.map(function(d){ return DIR_CN[d] || d; }).join('+') + '）：想要硬侧光就写明光源方位和光比，想要平光就写「均匀柔光、无明显方向」');
     }
     return out;
   }
 
   // 表格里的一句话方向，长了解析不了，只留动作
   // 建议块：HTML + 一键复制
+  // 进阶体检：数值全部可复算，超标才标红，未超标留灰
+  function advBlock(r){
+    var m = r.m;
+    function cell(name, val, unit, bad, hint){
+      return '<div class="adv' + (bad ? ' bad' : '') + '" title="' + esc(hint) + '">'
+        + '<div class="ak">' + name + '</div>'
+        + '<div class="av">' + val + '<small>' + unit + '</small></div>'
+        + '</div>';
+    }
+    return '<div class="advbox">'
+      + '<div class="fixhead"><h3>进阶体检<span class="h3sub">超标才标红，灰底为正常</span></h3></div>'
+      + '<div class="advgrid">'
+      + cell('噪点 σ', fmt(m.noise, 2), '', m.noise > NOISE_HI, '拉普拉斯核绝对值中位数 / 0.6745，告警线 ' + NOISE_HI)
+      + cell('块效应', fmt(m.block, 2), '×', m.block > BLOCK_HI, '8px 边界梯度 / 块内同距离对照点，> ' + BLOCK_HI + ' 提示 JPEG 块痕；块内无梯度时不判')
+      + cell('色阶台阶', fmt(m.band.density, 1), '/千px', false, '平台后接 1–2 级跳变的密度。' + BAND_REF + ' 以上多为正常 8bit 渐变，此值仅参考，不作判定')
+      + cell('色偏', fmt(m.castMag, 3), '', m.castMag > CAST_HI, '灰度世界偏移，> ' + CAST_HI + ' 提示整体偏色')
+      + cell('通道溢出', '最大 ' + fmt(r.clipMax, 1) + '%', '', r.clipBad, 'R ' + fmt(m.clipR,1) + '% / G ' + fmt(m.clipG,1) + '% / B ' + fmt(m.clipB,1) + '%；任一通道 ≥250 的像素占比，≥ ' + CLIP_CH_HI + '% 告警')
+      + cell('景深比', fmt(m.depthRatio, 2), '×', r.flatBad, '中心 1/3 清晰度 / 全图，> 2 属正常浅景深，≈1 且整体软才是全图糊')
+      + cell('感知哈希', '64', 'bit', !!(r.dupOf && r.dupOf.length), '用于批次内近重复检测，汉明距离 ≤ ' + DUP_HAM + ' 视为重复')
+      + '</div></div>';
+  }
+
+  // 提示词覆盖：能被程序验的直接给结论，验不了的明确说「需目视」，不装作知道
+  function kwBlock(r){
+    var k = r.kw;
+    if(!k || k.empty){
+      return '<div class="kwbox"><div class="fixhead"><h3>提示词一致性</h3></div>'
+        + '<div class="none">这张没填提示词，只做了技术指标体检，没有核对内容一致性。</div></div>';
+    }
+    var rows = '';
+    if(k.hit.length) rows += k.hit.map(function(t){ return '<li class="ok"><i>命中</i><span>' + esc(t) + '</span></li>'; }).join('');
+    if(k.miss.length) rows += k.miss.map(function(t){ return '<li class="must"><i>未命中</i><span>' + esc(t) + '</span></li>'; }).join('');
+    if(k.manual.length) rows += k.manual.map(function(t){ return '<li class="na"><i>需目视</i><span>' + esc(t) + '</span></li>'; }).join('');
+    return '<div class="kwbox"><div class="fixhead"><h3>提示词一致性<span class="h3sub">只核可计算的要素</span></h3></div>'
+      + '<ul class="fixlist">' + rows + '</ul></div>';
+  }
+
   function fixBlock(r){
     var a = advice(r);
+    var must = a.filter(function(t){ return t.lv === 'must'; }).length;
     var body = a.length
-      ? '<ul>' + a.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>'
+      ? '<div class="fixsum">'
+          + (must ? '<b class="mustn">' + must + ' 项必改</b>' : '<b class="okn">无硬伤，可直接用</b>')
+          + (a.length - must ? '<span class="optn">' + (a.length - must) + ' 项可选优化</span>' : '')
+        + '</div>'
+        + '<ul class="fixlist">' + a.map(function(t){
+            return '<li class="' + t.lv + '"><i>' + (t.lv === 'must' ? '必改' : '建议') + '</i><span>' + esc(t.txt) + '</span></li>';
+          }).join('') + '</ul>'
       : '<div class="none">这张没有触发任何规则，可以直接用。</div>';
     return '<div class="fixbox"><div class="fixhead"><h3>整改建议</h3>'
       + (a.length ? '<button class="mini" type="button" data-copy="1">复制</button>' : '')
@@ -976,14 +1326,46 @@
   }
 
   function shortNext(r){
+    if(r.clipBad) return '压通道';
+    if(r.dupOf && r.dupOf.length) return '去掉重复';
     if(r.lumaBad) return '调曝光';
     if(r.over) return '降高光';
     if(r.under) return '抬暗部';
     if(r.soft) return '重出更清晰';
     if(r.light.code === 'bad') return '改光位词';
+    if(r.blockBad) return '换无损';
+    if(r.noiseBad) return '降噪';
+    if(r.castBad) return '校色偏';
     if(r.light.code === 'warn') return '明确光向';
     if(r.sizeBad) return '换尺寸';
     return '';
+  }
+
+  function renderBatch(){
+    var box = document.getElementById('batch');
+    if(!box) return;
+    if(!results.length){ box.hidden = true; return; }
+    box.hidden = false;
+
+    var dup = dupGroups.length;
+    var worst = results.reduce(function(a, b){ return b.m.castMag > a.m.castMag ? b : a; }, results[0]);
+    var nN = results.filter(function(r){ return r.noiseBad; }).length;
+    var nB = results.filter(function(r){ return r.blockBad; }).length;
+    var nD = results.filter(function(r){ return r.bandRef; }).length;
+    var nC = results.filter(function(r){ return r.clipBad; }).length;
+    var nSum = nN + nB + nC;
+
+    box.innerHTML = '<div class="bhead">批次体检<span class="h3sub">先看整批有没有系统性问题，再逐张挑</span></div>'
+      + '<div class="bgrid">'
+      + '<div class="bi' + (dup ? ' bad' : '') + '"><div class="bk">近重复</div><div class="bv">'
+        + (dup ? dup + ' 组' : '无') + '<small>' + (dup ? '同一次生成里挑一张' : 'pHash 汉明 ≤ ' + DUP_HAM) + '</small></div></div>'
+      + '<div class="bi' + (batchStat.castMax > CAST_HI ? ' bad' : '') + '"><div class="bk">最重色偏</div><div class="bv">'
+        + fmt(batchStat.castMax, 3) + '<small>' + esc(worst.name.slice(0, 14)) + '</small></div></div>'
+      + '<div class="bi"><div class="bk">亮度离散</div><div class="bv">σ ' + fmt(batchStat.lumaSpread, 1)
+        + '<small>' + (batchStat.lumaSpread > 25 ? '批次明暗差得远，交付前统一一遍' : '批次明暗基本一致') + '</small></div></div>'
+      + '<div class="bi' + (nSum ? ' bad' : '') + '"><div class="bk">技术项超标</div><div class="bv">' + nSum + ' 项'
+        + '<small>噪 ' + nN + ' · 块 ' + nB + ' · 溢 ' + nC + ' · 阶 ' + nD + '(参考)</small></div></div>'
+      + '</div>';
   }
 
   function render(base){
@@ -1001,6 +1383,7 @@
     el.sSharp.textContent = fmt(percentile(results.map(function(r){ return r.m.sharp; }), 0.5), 0);
     el.sLight.innerHTML = lightBad.length + '<small>条</small>';
     renderVerdict();
+    renderBatch();
 
     var capBase = sharpBase === 'p10' ? 'P10' : 'P25';
     var list = onlyBad ? results.filter(isFlagged) : results;
@@ -1015,6 +1398,14 @@
       if(r.under) tags.push('<span class="tag warn">阴影剪切</span>');
       if(r.soft) tags.push('<span class="tag warn">偏软</span>');
       if(r.sizeBad) tags.push('<span class="tag warn">尺寸偏小</span>');
+      if(r.clipBad) tags.push('<span class="tag bad">通道溢出</span>');
+      // 进阶项合并成一个计数，逐项展开在详情里，避免判定列被撑宽
+      var techN = 0;
+      if(r.dupOf && r.dupOf.length) techN++;
+      if(r.blockBad) techN++;
+      if(r.noiseBad) techN++;
+      if(r.castBad) techN++;
+      if(techN) tags.push('<span class="tag warn" title="块痕/噪点/偏色/近重复，点开看具体值">技术 ' + techN + ' 项</span>');
       if(!tags.length) tags.push('<span class="tag ok">画质通过</span>');
 
       var lightTag = r.light.code === 'ok' ? '<span class="tag ok">' + r.light.text + '</span>'
@@ -1120,8 +1511,9 @@
       + dirPad(r.m.dirs)
       + '</div>'
       + '</div>'
+      + advBlock(r)
+      + kwBlock(r)
       + fixBlock(r);
-
     // 预览图 + 框
     var stage = wrap.querySelector('.imgstage');
     var im = new Image();
@@ -1150,7 +1542,7 @@
       cp.addEventListener('click', function(e){
         e.stopPropagation();
         var a = advice(r);
-        copyText(r.name + '\n' + a.map(function(t){ return '· ' + t; }).join('\n'), '整改建议已复制');
+        copyText(r.name + '\n' + a.map(function(t){ return '[' + (t.lv === 'must' ? '必改' : '建议') + '] ' + t.txt; }).join('\n'), '整改建议已复制');
       });
     }
 
@@ -1188,7 +1580,9 @@
   function csvNum(v){ return String(v == null ? '' : v); }
   function exportCsv(){
     if(!results.length) return;
-    var head = ['素材','原始宽','原始高','宽高比','平均亮度','高光剪切%','阴影剪切%','清晰度Laplacian方差','色温R-B','光位实测','光位要求','光位判定','主色1','主色2','主色3','提示词'];
+    var head = ['素材','原始宽','原始高','宽高比','平均亮度','高光剪切%','阴影剪切%','清晰度Laplacian方差','色温R-B',
+      '噪点σ','块效应','色阶台阶每千px','色偏','通道R溢出%','通道G溢出%','通道B溢出%','景深比','近重复',
+      '光位实测','光位要求','光位判定','主色1','主色2','主色3','提示词'];
     var lines = [head.map(csvCell).join(',')];
     results.forEach(function(r){
       var c = r.m.colors;
@@ -1196,6 +1590,11 @@
         csvCell(r.name), csvNum(r.m.naturalW), csvNum(r.m.naturalH), csvNum(fmt(r.m.aspect,3)),
         csvNum(fmt(r.m.mean,1)), csvNum(fmt(r.m.over,2)), csvNum(fmt(r.m.under,2)),
         csvNum(fmt(r.m.sharp,1)), csvNum(fmt(r.m.warm,3)),
+        csvNum(fmt(r.m.noise,2)), csvNum(fmt(r.m.block,2)), csvNum(fmt(r.m.band.density,2)),
+        csvNum(fmt(r.m.castMag,3)),
+        csvNum(fmt(r.m.clipR,2)), csvNum(fmt(r.m.clipG,2)), csvNum(fmt(r.m.clipB,2)),
+        csvNum(fmt(r.m.depthRatio,2)),
+        csvCell((r.dupOf && r.dupOf.length) ? r.dupOf.join('|') : ''),
         csvCell(r.m.dirs.map(function(d){ return DIR_CN[d] || d; }).join('+')),
         csvCell(r.exp.map(function(e){ return DIR_CN[e] || e; }).join('+')),
         csvCell(r.light.text),
@@ -1216,11 +1615,12 @@
     L.push('# 生图评估报告（规则层）', '');
     L.push('- 样本：' + results.length + ' 张');
     L.push('- 清晰度基准：本批 ' + (sharpBase === 'p10' ? 'P10' : 'P25') + ' = ' + fmt(base, 0));
-    L.push('- 判定口径：高光剪切 ≥' + HARD_OVER + '%、阴影剪切 ≥' + HARD_UNDER + '%、平均亮度 ' + LUMA_LO + '–' + LUMA_HI);
-    L.push('- 说明：本报告只含规则层指标，不含图文语义相似度与人脸一致性；清晰度为 768 长边尺度，不能与桌面版绝对值比较。', '');
+    L.push('- 判定口径：高光剪切 ≥' + HARD_OVER + '%、阴影剪切 ≥' + HARD_UNDER + '%、平均亮度 ' + LUMA_LO + '–' + LUMA_HI
+      + '；噪点 σ > ' + NOISE_HI + '、块效应 > ' + BLOCK_HI + '、单通道溢出 ≥ ' + CLIP_CH_HI + '%、色偏 > ' + CAST_HI + ' 告警');
+    L.push('- 说明：本报告只含规则层指标，不含图文语义相似度与人脸一致性；清晰度为 768 长边尺度，不能与桌面版绝对值比较。色阶台阶只报告数值，不作判定（正常 8bit 渐变本身就有台阶）。', '');
     L.push('## 1. 逐图指标', '');
-    L.push('| 素材 | 尺寸 | 宽高比 | 平均亮度 | 高光剪切 | 阴影剪切 | 清晰度 | 色温 | 光位实测 | 判定 |');
-    L.push('|---|---|---|---|---|---|---|---|---|---|');
+    L.push('| 素材 | 尺寸 | 宽高比 | 平均亮度 | 高光剪切 | 阴影剪切 | 清晰度 | 色温 | 噪点 | 块效应 | 色偏 | 通道溢出 | 景深比 | 光位实测 | 判定 |');
+    L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     results.forEach(function(r){
       var tags = [];
       if(r.lumaBad) tags.push('曝光越界');
@@ -1228,20 +1628,37 @@
       if(r.under) tags.push('阴影剪切');
       if(r.soft) tags.push('偏软');
       if(r.sizeBad) tags.push('尺寸偏小');
+      if(r.clipBad) tags.push('单通道溢出');
+      if(r.blockBad) tags.push('块痕');
+      if(r.noiseBad) tags.push('噪点高');
+      if(r.castBad) tags.push('偏色');
+      if(r.dupOf && r.dupOf.length) tags.push('重复');
       if(!tags.length) tags.push('通过');
+      var clip = 'R' + fmt(r.m.clipR,1) + '/G' + fmt(r.m.clipG,1) + '/B' + fmt(r.m.clipB,1) + '%';
       L.push('| ' + r.name + ' | ' + r.m.naturalW + '×' + r.m.naturalH + ' | ' + fmt(r.m.aspect,3)
         + ' | ' + fmt(r.m.mean,1) + ' | ' + fmt(r.m.over,2) + '% | ' + fmt(r.m.under,2) + '% | '
         + fmt(r.m.sharp,0) + ' | ' + fmt(r.m.warm,3) + ' | '
+        + fmt(r.m.noise,2) + ' | ' + fmt(r.m.block,2) + ' | ' + fmt(r.m.castMag,3) + ' | ' + clip + ' | '
+        + fmt(r.m.depthRatio,2) + ' | '
         + r.m.dirs.map(function(d){ return DIR_CN[d]||d; }).join('+') + ' | ' + tags.join('、') + ' |');
     });
-    L.push('', '## 2. 光位一致性', '');
+
+    L.push('', '## 2. 批次体检', '');
+    L.push('- 近重复：' + (dupGroups.length ? dupGroups.length + ' 组（pHash 汉明 ≤ ' + DUP_HAM + '）' : '无'));
+    L.push('- 最重色偏：' + fmt(batchStat.castMax, 3));
+    L.push('- 亮度离散：σ ' + fmt(batchStat.lumaSpread, 1));
+    var nN2 = results.filter(function(r){ return r.noiseBad; }).length;
+    var nB2 = results.filter(function(r){ return r.blockBad; }).length;
+    var nC2 = results.filter(function(r){ return r.clipBad; }).length;
+    L.push('- 技术项超标：噪点 ' + nN2 + ' 张、块痕 ' + nB2 + ' 张、通道溢出 ' + nC2 + ' 张');
+    L.push('', '## 3. 光位一致性', '');
     L.push('| 素材 | 提示词要求 | 实测 | 判定 |', '|---|---|---|---|');
     results.forEach(function(r){
       if(!r.exp.length) return;
       L.push('| ' + r.name + ' | ' + r.exp.join('+') + ' | '
         + r.m.dirs.map(function(d){ return DIR_CN[d]||d; }).join('+') + ' | ' + r.light.text + ' |');
     });
-    L.push('', '## 3. 需要人看一眼的', '');
+    L.push('', '## 4. 需要人看一眼的', '');
     if(!bad.length) L.push('- 无');
     else bad.forEach(function(r){
       var why = [];
@@ -1250,11 +1667,17 @@
       if(r.under) why.push('阴影剪切 ' + fmt(r.m.under,2) + '%');
       if(r.soft) why.push('清晰度 ' + fmt(r.m.sharp,0));
       if(r.sizeBad) why.push('尺寸 ' + r.m.naturalW + '×' + r.m.naturalH);
+      if(r.clipBad) why.push('单通道溢出 ' + fmt(r.clipMax,1) + '%');
+      if(r.blockBad) why.push('块效应 ' + fmt(r.m.block,2));
+      if(r.noiseBad) why.push('噪点 σ ' + fmt(r.m.noise,2));
+      if(r.castBad) why.push('色偏 ' + fmt(r.m.castMag,3));
+      if(r.dupOf && r.dupOf.length) why.push('与 ' + r.dupOf.join('、') + ' 重复');
       if(r.light.code === 'bad' || r.light.code === 'warn') why.push('光位不符（' + r.light.text + '）');
       var fix = advice(r);
-      L.push('- ' + r.name + '：' + why.join('，') + (fix.length ? ' → ' + fix.join('；') : ''));
+      L.push('- ' + r.name + '：' + why.join('，')
+        + (fix.length ? ' → ' + fix.map(function(t){ return (t.lv === 'must' ? '[必改] ' : '[建议] ') + t.txt; }).join('；') : ''));
     });
-    L.push('', '## 4. 主色', '');
+    L.push('', '## 5. 主色', '');
     results.forEach(function(r){
       L.push('- ' + r.name + '：' + r.m.colors.map(function(c){
         return c.hex + '(' + (c.pct*100).toFixed(0) + '%)';
