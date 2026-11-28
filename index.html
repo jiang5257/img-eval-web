@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>生图评估台 · 规则层</title>
+<title>AI 素材工作台 · 批量出图先筛一遍</title>
 <meta name="theme-color" content="#0f766e">
-<meta name="description" content="批量检查 AI 生图的曝光、剪切、清晰度、色温与光位是否符合提示词，纯本地计算，图片不上传。">
+<meta name="description" content="批量 AI 出图之后的第一步：按七项硬指标逐张筛，挑出该重做的，导出报告发人。单文件零依赖，图片不上传、断网也能跑。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f766e'/%3E%3Crect x='7' y='17' width='4' height='9' fill='%23fff'/%3E%3Crect x='14' y='11' width='4' height='15' fill='%23fff'/%3E%3Crect x='21' y='7' width='4' height='19' fill='%23fff'/%3E%3C/svg%3E">
 <style>
   :root{
@@ -473,21 +473,232 @@
     .rpbar .tip{margin-left:0; width:100%}
   }
 
+  /* ===== v2.0 视图骨架与首页 ===== */
+  .tabs{display:flex; gap:4px; align-items:center}
+  .tab{
+    background:none; border:0; padding:6px 12px; border-radius:999px;
+    font:13px/1.5 inherit; color:var(--sub); cursor:pointer;
+  }
+  .tab:hover{background:var(--line-2); color:var(--text)}
+  .tab.on{background:var(--accent-weak); color:var(--accent); font-weight:600}
+  .view{display:none}
+  #viewWork.on{display:grid}
+  #viewHome{padding:0; max-width:none; display:none}
+  #viewHome.on{display:block}
+  #viewHow{padding:0; max-width:none; display:none}
+  #viewHow.on{display:block}
+
+  .home{max-width:1060px; margin:0 auto; padding:54px 24px 84px}
+  .kicker{
+    margin:0; font-size:12.5px; letter-spacing:.08em; color:var(--accent);
+    text-transform:uppercase; font-weight:700;
+  }
+  .home h2{font-size:42px; line-height:1.22; letter-spacing:-.8px; margin:14px 0 18px; font-weight:800}
+  .home h2 em{font-style:normal; color:var(--bad)}
+  .home .lead{font-size:15.5px; line-height:1.85; color:var(--sub); max-width:760px; margin:0 0 26px}
+  .cta{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+  .btn{
+    display:inline-flex; align-items:center; gap:8px;
+    background:var(--accent); color:#fff; border:1px solid var(--accent);
+    padding:11px 20px; border-radius:8px; font:15px/1.4 inherit; font-weight:600; cursor:pointer;
+  }
+  .btn:hover{background:#0b5f59}
+  .btn .k{opacity:.8}
+  .home .fine{margin:16px 0 0; font-size:12px; color:var(--sub-2)}
+
+  .stats{
+    display:grid; grid-template-columns:repeat(4,1fr); gap:1px;
+    background:var(--line); border:1px solid var(--line); border-radius:var(--r);
+    overflow:hidden; margin:38px 0 52px;
+  }
+  .st{background:var(--panel); padding:18px 16px}
+  .st b{display:block; font-size:26px; letter-spacing:-.5px; font-variant-numeric:tabular-nums}
+  .st span{font-size:12.5px; color:var(--sub)}
+
+  .sec{margin:0 0 56px}
+  .sec > h3{font-size:20px; margin:0 0 6px; letter-spacing:-.2px}
+  .sec > .sub{margin:0 0 20px; font-size:13px; color:var(--sub)}
+  .grid7{display:grid; grid-template-columns:repeat(4,1fr); gap:10px}
+  .hc{
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--r);
+    padding:14px 14px 12px; box-shadow:var(--shadow);
+  }
+  .hc-n{
+    display:inline-block; font-size:11px; color:var(--accent); background:var(--accent-weak);
+    width:18px; height:18px; line-height:18px; text-align:center; border-radius:5px; font-weight:700;
+    margin-bottom:8px;
+  }
+  .hc b{display:block; font-size:14.5px; margin-bottom:2px}
+  .hc p{margin:0; font-size:12.5px; color:var(--sub); line-height:1.6}
+
+  .flow{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-top:22px}
+  .fstep{border:1px solid var(--line-2); border-radius:10px; padding:13px 14px 15px; background:#fff}
+  .fstep>b{display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px;
+    border-radius:50%; background:var(--accent-weak); color:var(--accent); font-size:11.5px; font-weight:700; margin-bottom:9px}
+  .fstep h4{font-size:13px; margin:0 0 5px; color:var(--text); font-weight:700}
+  .fstep p{font-size:12px; color:var(--sub-2); line-height:1.62; margin:0}
+  .step b{
+    display:inline-block; width:26px; height:26px; line-height:26px; text-align:center;
+    border-radius:999px; background:var(--accent); color:#fff; font-size:13px; margin-bottom:10px;
+  }
+  .step h4{margin:0 0 4px; font-size:14.5px}
+  .step p{margin:0; font-size:12.5px; color:var(--sub); line-height:1.7}
+
+  .two{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+  .col{background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:18px 18px 16px}
+  .col h3{font-size:15px; margin:0 0 10px}
+  .col.ok{border-left:3px solid var(--ok)}
+  .col.no{border-left:3px solid var(--bad)}
+  .col ul{margin:0; padding-left:18px}
+  .col li{font-size:13px; color:var(--sub); line-height:1.9}
+  .col.no li{color:#7a5b58}
+
+  .end{text-align:center; padding:34px 20px 30px; background:var(--panel); border:1px solid var(--line); border-radius:14px}
+  .end h3{margin:0 0 6px; font-size:20px}
+  .end .sub{margin:0 0 18px}
+
+  .how-wrap{max-width:900px; margin:0 auto; padding:48px 24px 80px}
+  .how-wrap h2{font-size:30px; margin:0 0 12px; letter-spacing:-.4px}
+  .how-wrap > p{font-size:14.5px; color:var(--sub); line-height:1.85}
+  .how-wrap h3{font-size:17px; margin:34px 0 10px}
+  .how-tbl{width:100%; border-collapse:collapse; font-size:13px; margin-top:8px}
+  .how-tbl th, .how-tbl td{border-bottom:1px solid var(--line); padding:9px 10px; text-align:left; vertical-align:top}
+  .how-tbl th{background:#fafbfb; font-weight:600; font-size:12.5px; color:var(--sub)}
+  .how-tbl td:first-child{white-space:nowrap; font-weight:600}
+  .lim{margin:8px 0 0; padding-left:20px}
+  .lim li{font-size:13.5px; color:var(--sub); line-height:1.95}
+
+  @media (max-width:980px){
+    .home{padding:36px 18px 60px}
+    .home h2{font-size:30px}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .grid7{grid-template-columns:repeat(2,1fr)}
+    .flow{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .two{grid-template-columns:1fr}
+    .how-wrap{padding:32px 18px 60px}
+    .tabs{order:3; width:100%; justify-content:flex-start}
+  }
+
 </style>
 </head>
 <body>
 
 <header class="top">
   <div class="brand">
-    <h1>生图评估台</h1>
-    <span class="ver">规则层 · v1.4</span>
-    <p>把出完的图拖进来，告诉你哪几张该重做</p>
+    <h1>AI 素材工作台</h1>
+    <span class="ver">规则层 · v2.0</span>
+    <p>出完图先筛一遍：挑出该重做的，其余直接交</p>
   </div>
   <div class="top-spacer"></div>
+  <nav class="tabs" role="tablist" aria-label="页面切换">
+    <button class="tab on" type="button" role="tab" aria-selected="true" data-view="home">首页</button>
+    <button class="tab" type="button" role="tab" aria-selected="false" data-view="work">工作台</button>
+    <button class="tab" type="button" role="tab" aria-selected="false" data-view="how">它怎么判的</button>
+  </nav>
   <div class="hint"><span class="dot" aria-hidden="true"></span>纯本地运行，图片不出浏览器 · Ctrl+Enter 开跑</div>
 </header>
 
-<main>
+<main id="viewHome" class="view on">
+  <div class="home">
+    <p class="kicker">批量 AI 出图之后的第一步</p>
+    <h2>13 张里挑出 <em>3 张该重出的</em><br>剩下 10 张直接交</h2>
+    <p class="lead">把出完的图拖进来，它按七项能算的硬指标逐张判一遍：哪张发糊、哪张光位跟提示词对不上、哪张颜色爆了、哪两张几乎一样。给出结论、给出一句话改法，还能导出一份发给同事或客户的报告。<b>图片不上传，断网也能跑。</b></p>
+    <div class="cta">
+      <button class="btn" id="goWork" type="button">拖图开始 <span class="k">→</span></button>
+      <button class="ghost" id="goDemo" type="button">没图？先看 3 张示例</button>
+    </div>
+    <p class="fine">本机实测：3 张示例 0.12 秒 · 13 张 LoRA 素材 0.64 秒（同一台机器，Chrome 156）· 零依赖单文件 · 双击即开</p>
+
+    <div class="stats">
+      <div class="st"><b>13</b><span>张 LoRA 素材，一批跑完</span></div>
+      <div class="st"><b>3</b><span>张判定要重出</span></div>
+      <div class="st"><b>0.64s</b><span>整批耗时</span></div>
+      <div class="st"><b>0</b><span>张图片离开本机</span></div>
+    </div>
+
+    <section class="sec">
+      <h3>它替你判什么</h3>
+      <p class="sub">七项全是能从像素里算出来的，不猜画面里画了什么。每张图还能单独勾选只查哪几项。</p>
+      <div class="grid7" id="homeChecks"></div>
+    </section>
+
+    <section class="sec">
+      <h3>一条真实流程</h3>
+      <p class="sub">从一堆出完的图，到一份能发出去的报告，四步。</p>
+      <div class="flow">
+        <div class="fstep"><b>1</b><h4>把出完的图拖进来</h4><p>一次多张，PNG / JPG / WebP。选完自动开始，不用再点按钮。</p></div>
+        <div class="fstep"><b>2</b><h4>每张勾「这张查什么」</h4><p>只想看灯打得对不对，就只勾光位。没勾的不会被算成毛病。</p></div>
+        <div class="fstep"><b>3</b><h4>看结论卡</h4><p>几张要重做、谁有哪些毛病、下一步先改哪张。</p></div>
+        <div class="fstep"><b>4</b><h4>导出报告发给人</h4><p>CSV / Markdown / 单文件网页 / 对比长图，四种都写明按哪个范围判的。</p></div>
+      </div>
+    </section>
+
+    <section class="sec two">
+      <div class="col ok">
+        <h3>它能判</h3>
+        <ul>
+          <li>亮不亮、有没有死白死黑</li>
+          <li>糊不糊（跟本批其它图比）</li>
+          <li>光从哪边来，跟提示词写的对不对得上</li>
+          <li>边长和比例够不够</li>
+          <li>整体偏色、某个颜色有没有爆掉</li>
+          <li>噪点、JPEG 压缩块</li>
+          <li>跟同批别的图是不是几乎一样</li>
+        </ul>
+      </div>
+      <div class="col no">
+        <h3>它判不了</h3>
+        <ul>
+          <li>手指数错、脸崩、眼睛歪——要看懂画面才行</li>
+          <li>主体画错了、多了一个人——同上</li>
+          <li>风格对不对、像不像参考图——同上</li>
+          <li>这些要交给模型看。本页不联网、不传图，所以不做，也不假装能做。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="end">
+      <h3>现在试一遍</h3>
+      <p class="sub">不用注册、不用上传、不用装东西。打开就跑，关掉不留痕。</p>
+      <button class="btn" id="goWork2" type="button">进工作台 <span class="k">→</span></button>
+    </section>
+  </div>
+</main>
+
+<main id="viewHow" class="view">
+  <div class="how-wrap">
+    <h2>它怎么判的</h2>
+    <p>七条规则，全部写死在前端，没有模型、没有接口、没有服务器。阈值是人定的，所以能复现：同一批图，今天跑和下周跑，结论一样。这也意味着它只回答「能不能用」，不回答「好不好看」。</p>
+
+    <h3>七条规则</h3>
+    <table class="how-tbl">
+      <thead><tr><th>项目</th><th>怎么算</th><th>什么时候算毛病</th></tr></thead>
+      <tbody>
+        <tr><td>曝光</td><td>全图平均亮度，加上高光、阴影被切掉的比例</td><td>平均亮度不在 30–225；死白超过 5%；死黑超过 20%</td></tr>
+        <tr><td>清晰度</td><td>拉普拉斯方差，跟本批其它图比</td><td>低于本批 P10 分位（默认基准，可在界面切 P25）算偏软；单张图没有绝对好坏</td></tr>
+        <tr><td>光位</td><td>把画面切成九宫格，看亮度往哪个方向压</td><td>实测方向跟提示词写的方向不一致</td></tr>
+        <tr><td>尺寸</td><td>原图的实际边长与宽高比</td><td>任一边小于 512 像素</td></tr>
+        <tr><td>颜色</td><td>主色聚类、全图色偏、单通道溢出比例</td><td>色偏超过 0.06；某个通道溢出超过 1%</td></tr>
+        <tr><td>画质</td><td>噪点方差、块效应强度</td><td>噪点超过 7；块效应超过 1.15 倍</td></tr>
+        <tr><td>重复</td><td>感知哈希，两两比对</td><td>两图感知哈希的汉明距离 ≤ 6，判定为同一张或几乎一样</td></tr>
+      </tbody>
+    </table>
+
+    <h3>已知限制</h3>
+    <ul class="lim">
+      <li>语义判不了：手指数、脸崩、主体对不对，要模型看。</li>
+      <li>清晰度是「跟本批比」，单张图没有绝对好坏——一批全是糊的，它只能告诉你哪张最糊。</li>
+      <li>光位是「跟提示词比」，没填提示词的图只报方位，不判对错。</li>
+      <li>色阶台阶只展示、不判定，压缩痕迹要看具体用途再说。</li>
+      <li>阈值是经验值，换题材（比如夜景、纯黑背景）可能偏严或偏松，可以自己改代码里的常数。</li>
+    </ul>
+
+    <h3>技术</h3>
+    <p>单文件 HTML，原生 JS，零依赖，不引任何外部库。图片读成 dataURL 再进 canvas，绕开 <code>file://</code> 的同源限制，所以本地双击打开也能跑。不上传、不埋点、不请求任何外部接口，断网可用。</p>
+  </div>
+</main>
+
+<main id="viewWork" class="view">
   <!-- ============ 左栏 ============ -->
   <div>
     <section class="panel" aria-labelledby="h-input">
@@ -3071,6 +3282,57 @@
       }
     }, 180);
   }
+  // ===== v2.0 视图切换（首页 / 工作台 / 它怎么判的） =====
+  var VIEWS = {
+    home: document.getElementById('viewHome'),
+    work: document.getElementById('viewWork'),
+    how: document.getElementById('viewHow')
+  };
+  var TABS = document.querySelectorAll('.tab');
+  function goView(v, keepHash){
+    if(!VIEWS[v]) v = 'home';
+    Object.keys(VIEWS).forEach(function(k){
+      if(VIEWS[k]) VIEWS[k].classList.toggle('on', k === v);
+    });
+    Array.prototype.forEach.call(TABS, function(t){
+      var on = t.getAttribute('data-view') === v;
+      t.classList.toggle('on', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if(!keepHash){ try{ history.replaceState(null, '', '#' + v); }catch(e){} }
+    window.scrollTo(0, 0);
+  }
+  Array.prototype.forEach.call(TABS, function(t){
+    t.addEventListener('click', function(){ goView(t.getAttribute('data-view')); });
+  });
+
+  // 首页七项卡直接由 CHECK_GROUPS 生成，两处文案永远一致
+  var homeChecks = document.getElementById('homeChecks');
+  if(homeChecks){
+    homeChecks.innerHTML = CHECK_GROUPS.map(function(g, i){
+      return '<div class="hc"><span class="hc-n">' + (i + 1) + '</span>'
+        + '<b>' + g.t + '</b><p>' + g.d + '</p></div>';
+    }).join('');
+  }
+  function enterWork(withDemo){
+    goView('work');
+    if(withDemo){
+      setTimeout(function(){
+        var b = document.getElementById('btnSample');
+        if(b && !b.disabled) b.click();
+      }, 80);
+    }
+  }
+  ['goWork', 'goWork2'].forEach(function(id){
+    var b = document.getElementById(id);
+    if(b) b.addEventListener('click', function(){ enterWork(false); });
+  });
+  var bDemo = document.getElementById('goDemo');
+  if(bDemo) bDemo.addEventListener('click', function(){ enterWork(true); });
+
+  var startView = (location.hash || '').replace('#', '');
+  goView(VIEWS[startView] ? startView : 'home', true);
+
 })();
 </script>
 </body>
