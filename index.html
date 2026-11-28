@@ -76,6 +76,7 @@
   .drop:hover,.drop.drag{border-color:var(--accent); background:var(--accent-weak)}
   .drop strong{display:block; font-size:13.5px; margin-bottom:3px}
   .drop span{font-size:12px; color:var(--sub)}
+  .drop .drop-tip{display:block; margin-top:6px; font-size:11.5px; color:#9aa5ad; max-width:300px; line-height:1.6}
   .drop .ico{font-size:22px; line-height:1; margin-bottom:8px; color:var(--sub-2)}
   .row-btns{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap}
 
@@ -344,15 +345,24 @@
     cursor:pointer; text-align:left; border-radius:3px;
   }
   .scopebtn:hover{text-decoration:underline}
+  .scopeline{display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+    font-size:10.5px; line-height:1.45; color:#8a949c; margin-top:2px; overflow:hidden}
   .scopebtn:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
   .scopepanel{
-    display:grid; grid-template-columns:1fr 1fr; gap:3px 10px; margin:5px 0 6px;
-    padding:7px 9px; border:1px dashed var(--line); border-radius:6px;
+    margin:5px 0 6px; padding:7px 9px 8px; border:1px dashed var(--line); border-radius:6px;
     font-size:11.5px; color:var(--sub); background:#fbfcfc;
   }
-  .scopepanel label{display:flex; align-items:center; gap:4px; cursor:pointer; line-height:1.5}
-  .scopepanel input{margin:0; accent-color:var(--accent)}
-  .scope-note{grid-column:1/-1; color:#9aa5ad; font-size:11px; margin-top:2px}
+  .scopepanel[hidden]{display:none}
+  .ckrow{display:flex; align-items:baseline; gap:5px; cursor:pointer; line-height:1.7}
+  .ckrow input{margin:0; accent-color:var(--accent); transform:translateY(1px)}
+  .ckrow b{font-weight:600; color:#33404a; font-size:11.5px; min-width:38px}
+  .ckrow span{color:#93a0a9; font-size:11px}
+  .scopeacts{display:flex; gap:10px; margin:4px 0 0}
+  .scopeacts button{
+    background:none; border:0; padding:0; font:11px/1.4 inherit; color:var(--accent);
+    cursor:pointer; text-decoration:underline; text-underline-offset:2px;
+  }
+  .scope-note{display:block; color:#9aa5ad; font-size:11px; margin-top:5px; line-height:1.55}
   .scopemini{display:block; font-size:10.5px; line-height:1.4; color:#9aa5ad; margin-top:1px}
   .linkbtn{
     background:none; border:0; padding:4px 0; text-align:left; font:12px/1.65 inherit;
@@ -470,7 +480,7 @@
 <header class="top">
   <div class="brand">
     <h1>生图评估台</h1>
-    <span class="ver">规则层 · v1.3</span>
+    <span class="ver">规则层 · v1.4</span>
     <p>把出完的图拖进来，告诉你哪几张该重做</p>
   </div>
   <div class="top-spacer"></div>
@@ -491,6 +501,7 @@
           <div class="ico" aria-hidden="true">＋</div>
           <strong>把图拖进来，或点这里选</strong>
           <span>选完自动开始，不用再点按钮</span>
+          <span class="drop-tip">每张图下面都能单独选「这张查什么」，不勾的不会被算成毛病</span>
           <span class="dsub">PNG / JPG / WebP · 可一次多张 · 也可 Ctrl+V 粘贴</span>
         </div>
         <input type="file" id="fileInput" accept="image/*" multiple class="sr">
@@ -835,18 +846,29 @@
       var scopeTxt = ck.length === CHECK_GROUPS.length
         ? '全部 ' + CHECK_GROUPS.length + ' 项'
         : (ck.length ? ck.map(function(k){ return groupName(k); }).join(' · ') : '未选（不查）');
+      var lineTxt = ck.length === CHECK_GROUPS.length
+        ? '查这些：' + CHECK_GROUPS.map(function(g){ return g.t; }).join('、')
+        : (ck.length ? '查这些：' + ck.map(function(k){ return groupName(k); }).join('、')
+                     : '不查：这张不参与判定');
+      var lineTip = ck.length
+        ? ck.map(function(k){ var g = CHECK_GROUPS.filter(function(x){ return x.k === k; })[0]; return g ? g.t + '：' + g.d : k; }).join('；')
+        : '这张没有任何项参与判定';
       return '<div class="file" data-id="' + it.id + '">'
         + '<div class="thumb" data-thumb="' + it.id + '">' + thumbInner(it) + '</div>'
         + '<div class="meta">'
         +   '<div class="name" title="' + esc(it.file.name) + '">' + esc(it.file.name) + '</div>'
         +   '<div class="scope">'
         +     '<button class="scopebtn" data-scope="' + it.id + '" aria-expanded="false">查：' + esc(scopeTxt) + ' ▾</button>'
+        +     '<span class="scopeline" data-line="' + it.id + '" title="' + esc(lineTip) + '">' + esc(lineTxt) + '</span>'
         +     '<div class="scopepanel" data-panel="' + it.id + '" hidden>'
         +       CHECK_GROUPS.map(function(g){
-                  return '<label><input type="checkbox" data-ck="' + g.k + '"'
-                    + (ck.indexOf(g.k) >= 0 ? ' checked' : '') + '> ' + g.t + '</label>';
+                  return '<label class="ckrow"><input type="checkbox" data-ck="' + g.k + '"'
+                    + (ck.indexOf(g.k) >= 0 ? ' checked' : '') + '>'
+                    + '<b>' + g.t + '</b><span>' + g.d + '</span></label>';
                 }).join('')
-        +       '<span class="scope-note">只查勾中的项；改完会按新范围重算。</span>'
+        +       '<div class="scopeacts"><button type="button" data-all="' + it.id + '">全选</button>'
+        +         '<button type="button" data-none="' + it.id + '">全不选（这张不判）</button></div>'
+        +       '<span class="scope-note">这张只按勾中的项判定，没勾的不会被算成毛病。改完立即按新范围重算。</span>'
         +     '</div>'
         +   '</div>'
         +   '<textarea rows="3" data-prompt="' + it.id + '" placeholder="贴入这张图的生成提示词（可选）" aria-label="提示词：' + esc(it.file.name) + '">' + esc(it.prompt) + '</textarea>'
@@ -877,6 +899,28 @@
     });
 
     // 勾选即生效：更新这张图的范围，已有结果就按新范围重算
+    function commitScope(host, it, arr){
+      it.checks = arr;
+      var btn = host.querySelector('[data-scope]');
+      if(btn){
+        var open = btn.getAttribute('aria-expanded') === 'true';
+        var txt = arr.length === CHECK_GROUPS.length ? '全部 ' + CHECK_GROUPS.length + ' 项'
+          : (arr.length ? arr.map(groupName).join(' · ') : '未选（不查）');
+        btn.textContent = '查：' + txt + (open ? ' ▴' : ' ▾');
+      }
+      var line = host.querySelector('[data-line]');
+      if(line){
+        line.textContent = arr.length === CHECK_GROUPS.length
+          ? '查这些：' + CHECK_GROUPS.map(function(g){ return g.t; }).join('、')
+          : (arr.length ? '查这些：' + arr.map(groupName).join('、') : '不查：这张不参与判定');
+        var tip = arr.length
+          ? arr.map(function(k){ var g = CHECK_GROUPS.filter(function(x){ return x.k === k; })[0]; return g ? g.t + '：' + g.d : k; }).join('；')
+          : '这张没有任何项参与判定';
+        line.setAttribute('title', tip);
+      }
+      if(ck2HasNone(it)) toast('这张没勾任何项，不会参与判定');
+      if(results.length) run(); else scheduleAutoRun();
+    }
     Array.prototype.forEach.call(el.list.querySelectorAll('[data-ck]'), function(cb){
       cb.addEventListener('change', function(){
         var host = cb.closest('.file');
@@ -884,31 +928,43 @@
         var it = items.find(function(x){ return x.id === id; });
         if(!it) return;
         var box = cb.closest('.scopepanel');
-        it.checks = Array.prototype.map.call(box.querySelectorAll('[data-ck]'), function(c){
+        commitScope(host, it, Array.prototype.map.call(box.querySelectorAll('[data-ck]'), function(c){
           return c.checked ? c.getAttribute('data-ck') : null;
-        }).filter(Boolean);
-        var btn = host.querySelector('[data-scope]');
-        if(btn){
-          var ck = checksOf(it);
-          var txt = ck.length === CHECK_GROUPS.length ? '全部 ' + CHECK_GROUPS.length + ' 项'
-            : (ck.length ? ck.map(groupName).join(' · ') : '未选（不查）');
-          btn.textContent = '查：' + txt + ' ▴';
-        }
-        if(ck2HasNone(it)) toast('这张没勾任何项，不会参与判定');
-        if(results.length) run(); else scheduleAutoRun();
+        }).filter(Boolean));
+      });
+    });
+    // 全选 / 全不选
+    Array.prototype.forEach.call(el.list.querySelectorAll('[data-all]'), function(b){
+      b.addEventListener('click', function(){
+        var host = b.closest('.file');
+        var it = items.find(function(x){ return x.id === +b.getAttribute('data-all'); });
+        if(!host || !it) return;
+        var box = host.querySelector('.scopepanel');
+        Array.prototype.forEach.call(box.querySelectorAll('[data-ck]'), function(c){ c.checked = true; });
+        commitScope(host, it, CHECK_GROUPS.map(function(g){ return g.k; }));
+      });
+    });
+    Array.prototype.forEach.call(el.list.querySelectorAll('[data-none]'), function(b){
+      b.addEventListener('click', function(){
+        var host = b.closest('.file');
+        var it = items.find(function(x){ return x.id === +b.getAttribute('data-none'); });
+        if(!host || !it) return;
+        var box = host.querySelector('.scopepanel');
+        Array.prototype.forEach.call(box.querySelectorAll('[data-ck]'), function(c){ c.checked = false; });
+        commitScope(host, it, []);
       });
     });
   }
 
   // ---------------- 每张图查什么 ----------------
   var CHECK_GROUPS = [
-    { k:'exp',     t:'曝光' },
-    { k:'sharp',   t:'清晰度' },
-    { k:'light',   t:'光位' },
-    { k:'size',    t:'尺寸' },
-    { k:'color',   t:'颜色' },
-    { k:'quality', t:'画质' },
-    { k:'dup',     t:'重复' }
+    { k:'exp',     t:'曝光',   d:'亮不亮、死白死黑' },
+    { k:'sharp',   t:'清晰度', d:'糊不糊，跟本批比' },
+    { k:'light',   t:'光位',   d:'光从哪来、对不对得上' },
+    { k:'size',    t:'尺寸',   d:'边长、比例够不够' },
+    { k:'color',   t:'颜色',   d:'偏色、通道爆了' },
+    { k:'quality', t:'画质',   d:'噪点、压缩块' },
+    { k:'dup',     t:'重复',   d:'和同批别的图重复' }
   ];
   function groupName(k){
     for(var i = 0; i < CHECK_GROUPS.length; i++){ if(CHECK_GROUPS[i].k === k) return CHECK_GROUPS[i].t; }
@@ -2033,8 +2089,10 @@
       if(hasCheck(r,'color') && r.castBad) techN++;
       if(techN) tags.push('<span class="tag warn" title="块痕/噪点/偏色/近重复，点开看具体值">技术 ' + techN + ' 项</span>');
       if(!tags.length){
+        var noneSel = Array.isArray(r.checks) && r.checks.length === 0;
         var fullRange = !Array.isArray(r.checks) || r.checks.length === CHECK_GROUPS.length;
-        tags.push('<span class="tag ok">' + (fullRange ? '画质通过' : '选中项通过') + '</span>');
+        tags.push('<span class="tag ' + (noneSel ? 'na' : 'ok') + '">'
+          + (noneSel ? '未查（没勾项）' : fullRange ? '画质通过' : '选中项通过') + '</span>');
       }
 
       var lightTag = !hasCheck(r,'light') ? '<span class="tag na">未查</span>'
@@ -2246,14 +2304,14 @@
   function csvNum(v){ return String(v == null ? '' : v); }
   function exportCsv(){
     if(!results.length) return;
-    var head = ['素材','原始宽','原始高','宽高比','平均亮度','高光剪切%','阴影剪切%','清晰度Laplacian方差','色温R-B',
+    var head = ['素材','查什么','原始宽','原始高','宽高比','平均亮度','高光剪切%','阴影剪切%','清晰度Laplacian方差','色温R-B',
       '噪点σ','块效应','色阶台阶每千px','色偏','通道R溢出%','通道G溢出%','通道B溢出%','景深比','近重复',
       '光位实测','光位要求','光位判定','主色1','主色2','主色3','提示词'];
     var lines = [head.map(csvCell).join(',')];
     results.forEach(function(r){
       var c = r.m.colors;
       lines.push([
-        csvCell(r.name), csvNum(r.m.naturalW), csvNum(r.m.naturalH), csvNum(fmt(r.m.aspect,3)),
+        csvCell(r.name), csvCell(scopePlain(r)), csvNum(r.m.naturalW), csvNum(r.m.naturalH), csvNum(fmt(r.m.aspect,3)),
         csvNum(fmt(r.m.mean,1)), csvNum(fmt(r.m.over,2)), csvNum(fmt(r.m.under,2)),
         csvNum(fmt(r.m.sharp,1)), csvNum(fmt(r.m.warm,3)),
         csvNum(fmt(r.m.noise,2)), csvNum(fmt(r.m.block,2)), csvNum(fmt(r.m.band.density,2)),
@@ -2285,23 +2343,23 @@
       + '；噪点 σ > ' + NOISE_HI + '、块效应 > ' + BLOCK_HI + '、单通道溢出 ≥ ' + CLIP_CH_HI + '%、色偏 > ' + CAST_HI + ' 告警');
     L.push('- 说明：本报告只含规则层指标，不含图文语义相似度与人脸一致性；清晰度为 768 长边尺度，不能与桌面版绝对值比较。色阶台阶只报告数值，不作判定（正常 8bit 渐变本身就有台阶）。', '');
     L.push('## 1. 逐图指标', '');
-    L.push('| 素材 | 尺寸 | 宽高比 | 平均亮度 | 高光剪切 | 阴影剪切 | 清晰度 | 色温 | 噪点 | 块效应 | 色偏 | 通道溢出 | 景深比 | 光位实测 | 判定 |');
-    L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    L.push('| 素材 | 查什么 | 尺寸 | 宽高比 | 平均亮度 | 高光剪切 | 阴影剪切 | 清晰度 | 色温 | 噪点 | 块效应 | 色偏 | 通道溢出 | 景深比 | 光位实测 | 判定 |');
+    L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     results.forEach(function(r){
       var tags = [];
-      if(r.lumaBad) tags.push('曝光越界');
-      if(r.over) tags.push('高光剪切');
-      if(r.under) tags.push('阴影剪切');
-      if(r.soft) tags.push('偏软');
-      if(r.sizeBad) tags.push('尺寸偏小');
-      if(r.clipBad) tags.push('单通道溢出');
-      if(r.blockBad) tags.push('块痕');
-      if(r.noiseBad) tags.push('噪点高');
-      if(r.castBad) tags.push('偏色');
-      if(r.dupOf && r.dupOf.length) tags.push('重复');
-      if(!tags.length) tags.push('通过');
+      if(hasCheck(r,'exp') && r.lumaBad) tags.push('曝光越界');
+      if(hasCheck(r,'exp') && r.over) tags.push('高光剪切');
+      if(hasCheck(r,'exp') && r.under) tags.push('阴影剪切');
+      if(hasCheck(r,'sharp') && r.soft) tags.push('偏软');
+      if(hasCheck(r,'size') && r.sizeBad) tags.push('尺寸偏小');
+      if(hasCheck(r,'color') && r.clipBad) tags.push('单通道溢出');
+      if(hasCheck(r,'quality') && r.blockBad) tags.push('块痕');
+      if(hasCheck(r,'quality') && r.noiseBad) tags.push('噪点高');
+      if(hasCheck(r,'color') && r.castBad) tags.push('偏色');
+      if(hasCheck(r,'dup') && r.dupOf && r.dupOf.length) tags.push('重复');
+      if(!tags.length) tags.push(Array.isArray(r.checks) && r.checks.length === 0 ? '未查' : '通过');
       var clip = 'R' + fmt(r.m.clipR,1) + '/G' + fmt(r.m.clipG,1) + '/B' + fmt(r.m.clipB,1) + '%';
-      L.push('| ' + r.name + ' | ' + r.m.naturalW + '×' + r.m.naturalH + ' | ' + fmt(r.m.aspect,3)
+      L.push('| ' + r.name + ' | ' + scopePlain(r) + ' | ' + r.m.naturalW + '×' + r.m.naturalH + ' | ' + fmt(r.m.aspect,3)
         + ' | ' + fmt(r.m.mean,1) + ' | ' + fmt(r.m.over,2) + '% | ' + fmt(r.m.under,2) + '% | '
         + fmt(r.m.sharp,0) + ' | ' + fmt(r.m.warm,3) + ' | '
         + fmt(r.m.noise,2) + ' | ' + fmt(r.m.block,2) + ' | ' + fmt(r.m.castMag,3) + ' | ' + clip + ' | '
@@ -2321,6 +2379,10 @@
     L.push('| 素材 | 提示词要求 | 实测 | 判定 |', '|---|---|---|---|');
     results.forEach(function(r){
       if(!r.exp.length) return;
+      if(!hasCheck(r,'light')){
+        L.push('| ' + r.name + ' | ' + r.exp.join('+') + ' | — | 未查（这张没勾光位） |');
+        return;
+      }
       L.push('| ' + r.name + ' | ' + r.exp.join('+') + ' | '
         + r.m.dirs.map(function(d){ return DIR_CN[d]||d; }).join('+') + ' | ' + r.light.text + ' |');
     });
@@ -2328,17 +2390,17 @@
     if(!bad.length) L.push('- 无');
     else bad.forEach(function(r){
       var why = [];
-      if(r.lumaBad) why.push('曝光 ' + fmt(r.m.mean,1));
-      if(r.over) why.push('高光剪切 ' + fmt(r.m.over,2) + '%');
-      if(r.under) why.push('阴影剪切 ' + fmt(r.m.under,2) + '%');
-      if(r.soft) why.push('清晰度 ' + fmt(r.m.sharp,0));
-      if(r.sizeBad) why.push('尺寸 ' + r.m.naturalW + '×' + r.m.naturalH);
-      if(r.clipBad) why.push('单通道溢出 ' + fmt(r.clipMax,1) + '%');
-      if(r.blockBad) why.push('块效应 ' + fmt(r.m.block,2));
-      if(r.noiseBad) why.push('噪点 σ ' + fmt(r.m.noise,2));
-      if(r.castBad) why.push('色偏 ' + fmt(r.m.castMag,3));
-      if(r.dupOf && r.dupOf.length) why.push('与 ' + r.dupOf.join('、') + ' 重复');
-      if(r.light.code === 'bad' || r.light.code === 'warn') why.push('光位不符（' + r.light.text + '）');
+      if(hasCheck(r,'exp') && r.lumaBad) why.push('曝光 ' + fmt(r.m.mean,1));
+      if(hasCheck(r,'exp') && r.over) why.push('高光剪切 ' + fmt(r.m.over,2) + '%');
+      if(hasCheck(r,'exp') && r.under) why.push('阴影剪切 ' + fmt(r.m.under,2) + '%');
+      if(hasCheck(r,'sharp') && r.soft) why.push('清晰度 ' + fmt(r.m.sharp,0));
+      if(hasCheck(r,'size') && r.sizeBad) why.push('尺寸 ' + r.m.naturalW + '×' + r.m.naturalH);
+      if(hasCheck(r,'color') && r.clipBad) why.push('单通道溢出 ' + fmt(r.clipMax,1) + '%');
+      if(hasCheck(r,'quality') && r.blockBad) why.push('块效应 ' + fmt(r.m.block,2));
+      if(hasCheck(r,'quality') && r.noiseBad) why.push('噪点 σ ' + fmt(r.m.noise,2));
+      if(hasCheck(r,'color') && r.castBad) why.push('色偏 ' + fmt(r.m.castMag,3));
+      if(hasCheck(r,'dup') && r.dupOf && r.dupOf.length) why.push('与 ' + r.dupOf.join('、') + ' 重复');
+      if(hasCheck(r,'light') && (r.light.code === 'bad' || r.light.code === 'warn')) why.push('光位不符（' + r.light.text + '）');
       var fix = advice(r);
       L.push('- ' + r.name + '：' + why.join('，')
         + (fix.length ? ' → ' + fix.map(function(t){ return (t.lv === 'must' ? '[必改] ' : '[建议] ') + t.txt; }).join('；') : ''));
@@ -2410,18 +2472,18 @@
     var cards = pairs.map(function(p){
       var r = p.r, a = advice(r), rp = reversePrompt(r);
       var tags = [];
-      if(r.lumaBad) tags.push('曝光越界');
-      if(r.over) tags.push('高光剪切');
-      if(r.under) tags.push('阴影剪切');
-      if(r.soft) tags.push('偏软');
-      if(r.sizeBad) tags.push('尺寸偏小');
-      if(r.clipBad) tags.push('通道溢出');
-      if(r.blockBad) tags.push('块痕');
-      if(r.noiseBad) tags.push('噪点高');
-      if(r.castBad) tags.push('色偏');
-      if(r.dupOf && r.dupOf.length) tags.push('近重复');
-      if(r.light.code === 'bad' || r.light.code === 'warn') tags.push('光位存疑');
-      if(!tags.length) tags.push('通过');
+      if(hasCheck(r,'exp') && r.lumaBad) tags.push('曝光越界');
+      if(hasCheck(r,'exp') && r.over) tags.push('高光剪切');
+      if(hasCheck(r,'exp') && r.under) tags.push('阴影剪切');
+      if(hasCheck(r,'sharp') && r.soft) tags.push('偏软');
+      if(hasCheck(r,'size') && r.sizeBad) tags.push('尺寸偏小');
+      if(hasCheck(r,'color') && r.clipBad) tags.push('通道溢出');
+      if(hasCheck(r,'quality') && r.blockBad) tags.push('块痕');
+      if(hasCheck(r,'quality') && r.noiseBad) tags.push('噪点高');
+      if(hasCheck(r,'color') && r.castBad) tags.push('色偏');
+      if(hasCheck(r,'dup') && r.dupOf && r.dupOf.length) tags.push('近重复');
+      if(hasCheck(r,'light') && (r.light.code === 'bad' || r.light.code === 'warn')) tags.push('光位存疑');
+      if(!tags.length) tags.push(Array.isArray(r.checks) && r.checks.length === 0 ? '未查' : '通过');
       var tagHtml = tags.map(function(t){
         return '<span class="t' + (t === '通过' ? ' ok' : '') + '">' + esc(t) + '</span>';
       }).join('');
@@ -2444,6 +2506,7 @@
       return '<article>'
         + (p.img ? '<div class="ph"><img src="' + p.img + '" alt="' + esc(r.name) + '"></div>' : '')
         + '<div class="bd"><h3>' + esc(r.name) + ' ' + tagHtml + '</h3>'
+        + '<p class="dim">判定范围：' + esc(scopePlain(r)) + '</p>'
         + dl
         + '<h4>整改</h4>' + fixes
         + '<h4>反推 prompt</h4><pre>' + esc(rp.en) + '</pre>'
@@ -2501,6 +2564,13 @@
     if(!r.checks.length) return '<span class="scopemini">未查</span>';
     if(r.checks.length === CHECK_GROUPS.length) return '<span class="scopemini">查全部</span>';
     return '<span class="scopemini">查 ' + r.checks.map(groupName).join('/') + '</span>';
+  }
+  // 导出用纯文本版本，说明这张图当时按什么范围判的
+  function scopePlain(r){
+    if(!Array.isArray(r.checks)) return '全部 7 项';
+    if(!r.checks.length) return '未查（没勾项）';
+    if(r.checks.length === CHECK_GROUPS.length) return '全部 7 项';
+    return r.checks.map(groupName).join('、');
   }
 
   // 把指标翻译成「哪里不对 + 怎么改」，不出现阈值和参数名
@@ -2674,10 +2744,13 @@
         g.fillStyle = good ? '#16794a' : (r.light.code === 'bad' ? '#a8231d' : '#a2620a');
         g.font = '600 11.5px "Microsoft YaHei",sans-serif';
         // 指标行已有实测方向，这里只写结论，避免同格重复「实测 上+右」
-        var vTxt = good ? '画质通过'
-                 : r.soft ? '偏软'
-                 : r.light.code === 'bad' ? '光位不符'
-                 : r.light.text;
+        var noneSel = Array.isArray(r.checks) && r.checks.length === 0;
+        var vTxt = noneSel ? '未查'
+                 : good ? '画质通过'
+                 : (hasCheck(r,'sharp') && r.soft) ? '偏软'
+                 : (hasCheck(r,'light') && r.light.code === 'bad') ? '光位不符'
+                 : hasCheck(r,'light') ? r.light.text
+                 : '选中项通过';
         // 长文字必须右对齐绘制：按固定字符宽度算 x 会让「实测 上+右」溢出到下一格
         g.textAlign = 'right';
         g.fillText(vTxt, ix + iw, iy + ih + 37);
