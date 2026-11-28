@@ -568,7 +568,27 @@
   .lim{margin:8px 0 0; padding-left:20px}
   .lim li{font-size:13.5px; color:var(--sub); line-height:1.95}
 
+  /* 首页实时演示：三张页内生成的图，进首页就自己算一遍 */
+  .livebox{border:1px solid var(--line-2); border-radius:12px; background:#fff; padding:14px 14px 15px; margin-top:18px}
+  .livehead{display:flex; align-items:center; gap:9px; font-size:11.5px; color:var(--sub-2); margin-bottom:12px}
+  .livehead b{color:var(--accent); font-weight:700; font-size:11px; letter-spacing:.4px}
+  .livenum{margin-left:auto; font-variant-numeric:tabular-nums}
+  .liverow{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:11px}
+  .lcard{border:1px solid var(--line-2); border-radius:10px; overflow:hidden; background:#fcfdfd}
+  .lcard img{display:block; width:100%; aspect-ratio:1/1; object-fit:cover; background:#eef1f3; border-bottom:1px solid var(--line-2)}
+  .lph{width:100%; aspect-ratio:1/1; background:linear-gradient(100deg,#eef1f3 20%,#f7f9fa 42%,#eef1f3 64%); background-size:220% 100%; animation:lshine 1.1s linear infinite}
+  @keyframes lshine{from{background-position:120% 0}to{background-position:-120% 0}}
+  .lmeta{padding:9px 10px 11px}
+  .lmeta b{display:block; font-size:11.5px; color:var(--text); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .ltag{display:inline-block; margin:5px 0 4px; font-size:10.5px; padding:1px 8px; border-radius:999px; background:#eef2f3; color:var(--sub)}
+  .ltag.ok{background:var(--ok-bg); color:var(--ok)}
+  .ltag.no{background:var(--bad-bg); color:var(--bad)}
+  .lmeta i{display:block; font-style:normal; font-size:11px; color:var(--sub-2); line-height:1.5}
   @media (max-width:980px){
+    .liverow{gap:8px}
+    .lmeta{padding:7px 8px 9px}
+    .lmeta b{font-size:10.5px}
+    .lmeta i{font-size:10px}
     .home{padding:36px 18px 60px}
     .home h2{font-size:30px}
     .stats{grid-template-columns:repeat(2,1fr)}
@@ -615,6 +635,15 @@
       <div class="st"><b>0.64s</b><span>整批耗时</span></div>
       <div class="st"><b>0</b><span>张图片离开本机</span></div>
     </div>
+
+    <section class="sec">
+      <h3>它现在跑一遍给你看</h3>
+      <p class="sub">下面三张是页面里现生成的示例图，打开这一屏就自己算完，不用点任何按钮。</p>
+      <div class="livebox">
+        <div class="livehead"><b>规则层</b><span id="liveStatus">准备中…</span><span class="livenum" id="liveNum"></span></div>
+        <div class="liverow" id="liveRow"></div>
+      </div>
+    </section>
 
     <section class="sec">
       <h3>它替你判什么</h3>
@@ -3332,6 +3361,120 @@
 
   var startView = (location.hash || '').replace('#', '');
   goView(VIEWS[startView] ? startView : 'home', true);
+
+  // 首页实时演示：三张页内生成的图，进首页自动算一遍，不碰工作台的 items / results
+  var liveRow = document.getElementById('liveRow');
+  if(liveRow){
+    var LIVE = [
+      { k:0, n:'示例_左光正常', p:'一名西部男性，近景，柔和窗光从左前方照入，浅灰背景' },
+      { k:1, n:'示例_底光偏暗', p:'一名西部男性，半身，营火暖光从下方照亮面部，夜色偏冷' },
+      { k:2, n:'示例_顶光过曝', p:'一名西部男性，全身，均匀柔光，中性浅灰背景' }
+    ];
+    var liveStatus = document.getElementById('liveStatus');
+    var liveNum = document.getElementById('liveNum');
+    liveRow.innerHTML = LIVE.map(function(o, i){
+      return '<div class="lcard" data-i="' + i + '"><div class="lph"></div>'
+        + '<div class="lmeta"><b>' + o.n + '</b><span class="ltag">排队</span><i>—</i></div></div>';
+    }).join('');
+
+    function liveWhy(r){
+      if(r.over) return '高光剪切 ' + fmt(r.m.over, 1) + '%';
+      if(r.under) return '阴影剪切 ' + fmt(r.m.under, 1) + '%';
+      if(r.lumaBad) return '整体' + (r.m.mean < LUMA_LO ? '偏暗 ' : '偏亮 ') + fmt(r.m.mean, 0);
+      if(r.soft) return '比这批其它张糊（' + fmt(r.m.sharp, 0) + '）';
+      if(r.light && r.light.code === 'bad') return '光位不符：实测 ' + String(r.light.text).replace('实测 ', '');
+      if(r.light && r.light.code === 'warn') return r.light.text;
+      if(r.sizeBad) return '边长不够 ' + r.m.naturalW + '×' + r.m.naturalH;
+      if(r.castBad) return '整体偏色 ' + fmt(r.m.castMag, 3);
+      if(r.clipBad) return '通道溢出 ' + fmt(r.clipMax, 1) + '%';
+      if(r.noiseBad) return '噪点 σ ' + fmt(r.m.noise, 1);
+      if(r.blockBad) return '压缩块 ' + fmt(r.m.block, 2) + '×';
+      return '这几项都过';
+    }
+
+    function liveStart(){
+      var now = function(){ return (window.performance && performance.now) ? performance.now() : Date.now(); };
+      var calc = 0;          // 只累计分析耗时，不含逐张出场的那点等待
+      var got = [];
+      var idx = 0;
+
+      function paint(){
+        LIVE.forEach(function(o, i){
+          var card = liveRow.querySelector('[data-i="' + i + '"]');
+          if(!card || !o.r) return;
+          var bad = isFlagged(o.r);
+          card.innerHTML = '<img src="' + o.url + '" alt="">'
+            + '<div class="lmeta"><b>' + o.n + '</b>'
+            + '<span class="ltag ' + (bad ? 'no' : 'ok') + '">' + (bad ? '要重做' : '可以交') + '</span>'
+            + '<i>' + liveWhy(o.r) + '</i></div>';
+        });
+        var bad = LIVE.filter(function(o){ return o.r && isFlagged(o.r); }).length;
+        liveStatus.textContent = LIVE.length + ' 张算完，' + bad + ' 张要重做';
+        liveNum.textContent = (calc / 1000).toFixed(2) + ' s';
+      }
+
+      function next(){
+        if(idx >= LIVE.length){
+          var base = percentile(got.map(function(o){ return o.m.sharp; }), 0.10);
+          got.forEach(function(o){
+            var m = o.m;
+            o.r = {
+              checks: null, m: m, exp: parseLight(o.p), light: null,
+              sizeBad: m.naturalW < 512 || m.naturalH < 512,
+              over: m.over >= HARD_OVER, under: m.under >= HARD_UNDER,
+              lumaBad: m.mean < LUMA_LO || m.mean > LUMA_HI,
+              blockBad: m.block > BLOCK_HI, bandBad: false, bandRef: m.band.density >= BAND_REF,
+              noiseBad: m.noise > NOISE_HI,
+              clipBad: Math.max(m.clipR, m.clipG, m.clipB) >= CLIP_CH_HI,
+              clipMax: Math.max(m.clipR, m.clipG, m.clipB),
+              castBad: m.castMag > CAST_HI,
+              soft: m.sharp < base,
+              flatBad: m.sharp < base && m.depthRatio < DEPTH_FLAT,
+              kw: kwCheck(o.p, m), dupOf: []
+            };
+            o.r.light = judgeLight(o.r.exp, m);
+          });
+          paint();
+          return;
+        }
+        var o = LIVE[idx];
+        liveStatus.textContent = '正在算 ' + (idx + 1) + ' / ' + LIVE.length + '…';
+        var img = new Image();
+        img.onload = function(){
+          try{
+            var c0 = now();
+            o.m = analyze(img, null);
+            calc += now() - c0;
+            o.url = img.src;
+            got.push(o);
+          }catch(e){
+            var card = liveRow.querySelector('[data-i="' + idx + '"]');
+            if(card) card.innerHTML = '<div class="lph"></div><div class="lmeta"><b>' + o.n + '</b><span class="ltag">失败</span><i>' + esc(String(e && e.message || e)) + '</i></div>';
+          }
+          idx++;
+          setTimeout(next, 200);   // 留一点节奏，录屏讲解时看得到逐张出结果
+        };
+        img.onerror = function(){ idx++; setTimeout(next, 200); };
+        img.src = makeSample(o.k).url;   // makeSample 返回 {url,name}，不是字符串
+      }
+      next();
+    }
+    // 只在首页可见时算：直接带 #work 打开页面，不该白算这 3 张
+    var liveStarted = false;
+    function liveKick(){
+      if(liveStarted) return;
+      var home = document.getElementById('viewHome');
+      if(!home || !home.classList.contains('on')) return;
+      liveStarted = true;
+      setTimeout(liveStart, 500);
+    }
+    Array.prototype.forEach.call(TABS, function(t){
+      t.addEventListener('click', function(){
+        if(t.getAttribute('data-view') === 'home') liveKick();
+      });
+    });
+    liveKick();
+  }
 
 })();
 </script>
