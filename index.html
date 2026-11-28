@@ -269,9 +269,51 @@
     opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; z-index:60; max-width:80vw;
   }
   .toast.on{opacity:1; transform:translateX(-50%) translateY(0)}
+  /* 放大看图 */
+  .zoom{position:fixed; inset:0; z-index:70; background:rgba(12,18,24,.9); display:grid; place-items:center; padding:28px; cursor:zoom-out}
+  .zoom[hidden]{display:none}
+  .zoom img{max-width:100%; max-height:calc(100% - 40px); border-radius:4px; box-shadow:0 24px 70px rgba(0,0,0,.55)}
+  .zoom .zk{position:absolute; left:0; right:0; bottom:14px; text-align:center; color:#c8d2da; font-size:12px}
+  .imgstage img{cursor:zoom-in}
   .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
   .rule{border:0;border-top:1px solid var(--line-2); margin:12px 0}
   .subhead{font-size:11.5px; color:var(--sub-2); font-weight:600; letter-spacing:.3px; margin:0 0 6px}
+
+  /* ---------- 提示词反推 / 体检 ---------- */
+  .rpbox{grid-column:1/-1; margin-top:14px; border:1px solid var(--line); border-radius:8px; padding:12px 14px; background:#fff; min-width:0; max-width:100%}
+  .rpcode{
+    font:12.5px/1.62 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+    background:#f7f9fa; border:1px solid var(--line); border-radius:8px;
+    padding:9px 11px; color:#1f2933; white-space:pre-wrap; word-break:break-word;
+  }
+  .rpcode em{font-style:normal; color:var(--sub-2)}
+  .rpcn{font-size:12.5px; line-height:1.75; color:var(--sub); margin:0 0 8px}
+  .rpcn b{color:var(--text); font-weight:600}
+  .rpcn code{font:11.5px ui-monospace,Consolas,monospace; background:#f1f4f6; padding:0 4px; border-radius:3px; color:#334}
+  .mini{
+    font-size:11.5px; padding:3px 9px; border-radius:6px; cursor:pointer;
+    border:1px solid var(--line); background:#fff; color:var(--sub); font-weight:500;
+  }
+  .mini:hover{background:#f4f7f8; color:var(--text)}
+  .slots{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin:9px 0 10px}
+  .slot{border:1px solid var(--line-2); border-radius:7px; padding:6px 8px; background:#fbfcfc; min-width:0}
+  .slot .sk{font-size:10.5px; color:var(--sub-2); margin-bottom:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .slot .sv{font-size:12px; font-weight:600; color:var(--sub-2)}
+  .slot.on{border-color:#b9ded6; background:var(--accent-weak)}
+  .slot.on .sv{color:var(--accent)}
+  .slot.off{border-color:#eedcbb; background:var(--warn-bg)}
+  .slot.off .sv{color:var(--warn)}
+  .rpbar{display:flex; gap:7px; flex-wrap:wrap; align-items:center; margin-top:8px}
+  .rpbar .tip{font-size:11px; color:var(--sub-2); margin-left:auto}
+  .opt-in{
+    width:100%; min-height:66px; resize:vertical; border:1px solid var(--line); border-radius:8px;
+    padding:8px 10px; font:12.5px/1.6 inherit; color:var(--text); background:#fff; margin-bottom:8px;
+  }
+  .opt-in::placeholder{color:#a9b3bc}
+  .kv2{display:grid; grid-template-columns:auto 1fr; gap:5px 10px; font-size:12.5px; margin:6px 0 0}
+  .kv2 dt{color:var(--sub-2); white-space:nowrap}
+  .kv2 dd{margin:0; color:var(--text)}
+  .tag.sm{font-size:10.5px; padding:1px 6px}
   /* 窄屏覆盖必须放在样式表末尾：上面 .file/.brand 等基础规则会覆盖同特异性的早期媒体查询 */
   @media (max-width:560px){
     header.top{padding:9px 14px; gap:4px}
@@ -299,6 +341,9 @@
     .caps{gap:5px}
     .caps i{font-size:10.5px; padding:2px 7px}
     .empty-mini{display:none}
+    .slots{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .rpcode{font-size:11.5px; padding:8px 9px}
+    .rpbar .tip{margin-left:0; width:100%}
   }
 
 </style>
@@ -308,11 +353,11 @@
 <header class="top">
   <div class="brand">
     <h1>生图评估台</h1>
-    <span class="ver">规则层 · v1.0</span>
+    <span class="ver">规则层 · v1.1</span>
     <p>一批图出完，先筛掉该重做的</p>
   </div>
   <div class="top-spacer"></div>
-  <div class="hint"><span class="dot" aria-hidden="true"></span>纯本地运行，图片不出浏览器</div>
+  <div class="hint"><span class="dot" aria-hidden="true"></span>纯本地运行，图片不出浏览器 · Ctrl+Enter 开跑</div>
 </header>
 
 <main>
@@ -381,6 +426,22 @@
         <div class="status" id="status" role="status" aria-live="polite"></div>
       </div>
     </section>
+
+    <section class="panel" aria-labelledby="h-opt">
+      <div class="panel-h">
+        <div class="left"><span class="idx" aria-hidden="true">4</span><h2 id="h-opt">提示词优化台</h2></div>
+        <span class="note" style="margin:0">改完再出图</span>
+      </div>
+      <div class="panel-b">
+        <p class="note" style="margin-top:0">贴一段提示词，查七个槽位有没有写全。<strong>缺哪补哪</strong>，不猜画面内容。</p>
+        <textarea class="opt-in" id="optIn" rows="3" placeholder="例如：一名西部男性，近景，柔和窗光从左前方照入"></textarea>
+        <div class="row-btns" style="margin-top:0">
+          <button class="primary sm" id="btnOpt" type="button">体检这段提示词</button>
+          <button class="ghost sm" id="btnOptCopy" type="button" disabled>复制改写版</button>
+        </div>
+        <div id="optOut"></div>
+      </div>
+    </section>
   </div>
 
   <!-- ============ 右栏 ============ -->
@@ -391,6 +452,7 @@
         <div class="row-btns" style="margin:0; flex-wrap:wrap; justify-content:flex-end">
           <button class="ghost sm" id="btnOnly" aria-pressed="false">仅看异常</button>
           <button class="ghost sm" id="btnSheet" disabled>导出对比长图</button>
+          <button class="ghost sm" id="btnHtml" disabled>导出网页报告</button>
           <button class="ghost sm" id="btnCsv" disabled>导出 CSV</button>
           <button class="ghost sm" id="btnMd" disabled>导出报告</button>
         </div>
@@ -401,11 +463,12 @@
         <p class="sub">载入图片后点「开始分析」。手里没素材就先点「载入示例」——三张合成图，一秒出结论，能看清判定长什么样。</p>
         <div class="steps">
           <div class="step"><b>1 选图</b><span>点选、拖入或粘贴，可多张</span></div>
-          <div class="step"><b>2 贴提示词</b><span>用来核对光位是否一致</span></div>
-          <div class="step"><b>3 开始分析</b><span>八项指标逐张出结果</span></div>
+          <div class="step"><b>2 贴提示词</b><span>核对光位，并反推、优化、重出</span></div>
+          <div class="step"><b>3 开始分析</b><span>13 项指标逐张出结果</span></div>
         </div>
         <div class="caps">
           <i>尺寸 / 宽高比</i><i>曝光与剪切</i><i>Laplacian 清晰度</i><i>主色</i><i>色温</i><i>光位</i>
+          <i>噪点</i><i>块效应</i><i>色阶台阶</i><i>色偏</i><i>通道溢出</i><i>景深比</i><i>感知哈希</i>
         </div>
         <div class="bench">
           <span>本机实测</span>
@@ -450,6 +513,7 @@
 </main>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="zoom" id="zoom" hidden><img alt="放大预览"><span class="zk">点任意处或按 Esc 关闭 · 按原始分辨率显示</span></div>
 
 <script>
 (function(){
@@ -479,6 +543,7 @@
   var runT0 = 0;               // 本轮开始时刻，用于结束时报耗时
   var sharpBase = 'p10';
   var sharpBaseVal = 0;        // 本轮实际算出的清晰度基准值，整改建议要引用它
+  var activeRId = null;        // 详情里最近打开的那张，提示词体检用它做实测补全
 
   var $ = function(s){ return document.querySelector(s); };
   var el = {
@@ -563,7 +628,50 @@
     var i = items.findIndex(function(x){ return x.id === id; });
     if(i < 0) return;
     items.splice(i,1);
+    // 结果区必须同步：只删素材不删结果，表格会留着一张已经不在列表里的图
+    if(results.length){
+      results = results.filter(function(r){ return r.id !== id; });
+      if(results.length){
+        var base = percentile(results.map(function(r){ return r.m.sharp; }), sharpBase === 'p10' ? 0.10 : 0.25);
+        results.forEach(function(r){
+          r.soft = r.m.sharp < base;
+          r.flatBad = r.soft && r.m.depthRatio < DEPTH_FLAT;
+        });
+        regroup();
+        render(base);
+      } else {
+        el.body.hidden = true; el.empty.hidden = false;
+        el.tbody.innerHTML = '';
+        if(el.batch) el.batch.hidden = true;
+        el.sCount.innerHTML = '0<small>张</small>';
+        el.sBad.innerHTML = '0<small>张</small>';
+        el.sSharp.textContent = '—';
+        el.sLight.innerHTML = '—';
+        $('#btnCsv').disabled = true; $('#btnMd').disabled = true;
+        $('#btnHtml').disabled = true;
+        if($('#btnSheet')) $('#btnSheet').disabled = true;
+      }
+    }
     renderList(); syncRunBtn();
+  }
+
+  // 近重复分组重算：删图 / 加图之后 dupOf 会失效，不重算会指着已经不存在的文件
+  function regroup(){
+    dupGroups = [];
+    var groups = [];
+    for(var a = 0; a < results.length; a++){
+      results[a].dupOf = [];
+      var host = null;
+      for(var g = 0; g < groups.length; g++){
+        if(hamming(results[a].m.phash, results[groups[g][0]].m.phash) <= DUP_HAM){ host = g; break; }
+      }
+      if(host === null) groups.push([a]);
+      else {
+        groups[host].push(a);
+        results[a].dupOf = groups[host].slice(0, -1).map(function(ix){ return results[ix].name; });
+      }
+    }
+    dupGroups = groups.filter(function(g){ return g.length > 1; });
   }
 
   function renderList(){
@@ -1220,6 +1328,7 @@
     render(base);
     $('#btnCsv').disabled = false;
     $('#btnMd').disabled = false;
+    $('#btnHtml').disabled = false;
     $('#btnSheet').disabled = false;
     syncRunBtn();
   }
@@ -1252,7 +1361,7 @@
     if(r.under) add('must', '阴影剪切 ' + fmt(r.m.under,2) + '% ≥ ' + HARD_UNDER + '%：负向加 crushed blacks；提示词加 detail in shadows；或后期单独提亮暗部');
     if(r.clipBad) add('must', '单通道溢出 R ' + fmt(r.m.clipR,2) + '% / G ' + fmt(r.m.clipG,2) + '% / B ' + fmt(r.m.clipB,2)
       + '%（≥ ' + CLIP_CH_HI + '%）：某个通道先爆，肤色和纯色块会偏。降该色饱和，或后期按通道压回 250 以下');
-    if(r.soft) add(r.flatBad ? 'must' : 'opt', '清晰度 ' + fmt(r.m.sharp,0) + ' 低于本批基准 ' + fmt(sharpBaseVal,0) + '：主体描述加材质与边缘（fabric weave、skin pores、sharp focus），开 hires fix 重出，不要靠放大'
+    if(r.soft) add(r.flatBad ? 'must' : 'opt', '清晰度 ' + fmt(r.m.sharp,0) + ' 低于本批基准 ' + fmt(sharpBaseVal,0) + '：主体描述加材质与边缘（fabric weave、skin pores、sharp focus），改用 hires fix 重出，不要靠放大'
       + (r.flatBad ? '。中心/全图清晰度比 ' + fmt(r.m.depthRatio,2) + ' ≈ 1，不是浅景深，是全图糊' : ''));
     if(r.blockBad) add('opt', '8px 边界梯度比 ' + fmt(r.m.block,2) + ' > ' + BLOCK_HI + '：有 JPEG 块痕迹，多半二次压缩或低质量重存。换 PNG 或质量 ≥95 重出');
     if(r.noiseBad) add('opt', '噪点 σ ' + fmt(r.m.noise,2) + ' > ' + NOISE_HI + '：暗部颗粒过重。降 CFG，负向加 grainy, noise, film grain');
@@ -1339,6 +1448,254 @@
     if(r.light.code === 'warn') return '明确光向';
     if(r.sizeBad) return '换尺寸';
     return '';
+  }
+
+  /* ================= 提示词反推：把像素特征翻成可复用的描述 =================
+     只反推「能从像素算出来」的九个维度。画面里是猫还是人不算——那属于语义，
+     规则层不认识，所以英文 prompt 里主体固定留 [subject] 空位，不猜。 */
+  function rgb2hsl(r, g, b){
+    r /= 255; g /= 255; b /= 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, h = 0, s = 0;
+    if(mx !== mn){
+      var d = mx - mn;
+      s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+      if(mx === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if(mx === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+    }
+    return { h: h, s: s, l: l };
+  }
+  function colorName(hx){
+    if(!/^#[0-9a-fA-F]{6}$/.test(hx)) return '—';
+    var c = rgb2hsl(parseInt(hx.slice(1,3),16), parseInt(hx.slice(3,5),16), parseInt(hx.slice(5,7),16));
+    if(c.s < 0.08) return c.l > 0.86 ? '近白' : c.l < 0.18 ? '近黑' : '中性灰';
+    var h = c.h;
+    if(h < 15 || h >= 345) return c.l > 0.60 ? '浅粉' : '暗红';
+    if(h < 40)  return c.l > 0.62 ? '米棕' : '棕橙';
+    if(h < 70)  return c.l > 0.70 ? '米黄' : '土黄';
+    if(h < 160) return c.l > 0.60 ? '浅绿' : '暗绿';
+    if(h < 200) return c.l > 0.60 ? '浅青' : '青灰';
+    if(h < 250) return c.l > 0.62 ? '浅蓝' : '深蓝';
+    if(h < 290) return '紫灰';
+    return c.l > 0.60 ? '浅粉' : '品红';
+  }
+  function aspectName(a){
+    if(!a || !isFinite(a) || a <= 0) return { cn: '—', en: '' };
+    function near(x, tol){ return Math.abs(a - x) <= tol; }
+    if(near(1, 0.04))     return { cn: '1:1 方图', en: '1:1 square' };
+    if(near(4/5, 0.045))  return { cn: '4:5 竖幅', en: '4:5 portrait' };
+    if(near(3/4, 0.045))  return { cn: '3:4 竖幅', en: '3:4 portrait' };
+    if(near(2/3, 0.04))   return { cn: '2:3 竖幅', en: '2:3 portrait' };
+    if(near(9/16, 0.035)) return { cn: '9:16 竖屏', en: '9:16 vertical' };
+    if(near(16/9, 0.05))  return { cn: '16:9 横屏', en: '16:9 widescreen' };
+    if(near(3/2, 0.05))   return { cn: '3:2 横幅', en: '3:2 landscape' };
+    return a < 1 ? { cn: '竖幅 ' + a.toFixed(2), en: a.toFixed(2) + ' portrait' }
+                 : { cn: '横幅 ' + a.toFixed(2), en: a.toFixed(2) + ' landscape' };
+  }
+  function shotName(m){
+    var hr = (m.box && m.H) ? m.box.h / m.H : 0.6;
+    if(hr < 0.30) return { cn: '特写', en: 'extreme close-up' };
+    if(hr < 0.48) return { cn: '近景', en: 'close-up' };
+    if(hr < 0.70) return { cn: '半身', en: 'medium shot' };
+    if(hr < 0.88) return { cn: '全身', en: 'full body shot' };
+    return { cn: '远景', en: 'wide shot' };
+  }
+  function lightRead(m){
+    var lr = Math.abs(m.lr) >= Math.abs(m.lrFull) ? m.lr : m.lrFull;
+    var tb = Math.abs(m.tb) >= Math.abs(m.tbFull) ? m.tb : m.tbFull;
+    var dirs = [];
+    if(Math.abs(lr) >= T_WEAK) dirs.push(lr > 0 ? 'left' : 'right');
+    if(Math.abs(tb) >= T_WEAK) dirs.push(tb > 0 ? 'top' : 'bottom');
+    var mag = Math.max(Math.abs(lr), Math.abs(tb));
+    var st = mag >= 0.055 ? 'strong' : mag >= 0.022 ? 'soft' : 'flat';
+    var cnDir = dirs.length ? dirs.map(function(d){ return DIR_CN[d]; }).join('+') : '';
+    return {
+      dirs: dirs, mag: mag, strength: st,
+      cn: st === 'flat' ? '均匀平光，看不出方向' : ('主光来自' + cnDir + '，' + (st === 'strong' ? '光比大、边缘硬' : '光比柔')),
+      en: st === 'flat' ? 'even flat lighting' : (st === 'strong' ? 'strong ' : 'soft ') + (dirs.join('-') || '') + ' key light',
+      enFall: st === 'flat' ? 'no directional shadow' : (st === 'strong' ? 'deep falloff, hard shadow edge' : 'gentle falloff, soft shadow edge')
+    };
+  }
+  function tempRead(w){
+    if(w > 0.055)  return { cn: '暖调', en: 'warm golden tone' };
+    if(w < -0.055) return { cn: '冷调', en: 'cool blue tone' };
+    return { cn: '中性色温', en: 'neutral white balance' };
+  }
+  function dofRead(m){
+    if(m.depthRatio >= 2.2) return { cn: '浅景深，背景虚化', en: 'shallow depth of field, soft bokeh background' };
+    if(m.depthRatio < 1.35)  return { cn: '深景深，前后都在焦', en: 'deep focus, sharp front to back' };
+    return { cn: '中等景深', en: 'medium depth of field' };
+  }
+  function texRead(m, soft){
+    if(m.noise > NOISE_HI) return { cn: '颗粒明显', en: 'visible film grain' };
+    if(soft) return { cn: '细节偏软', en: 'soft focus' };
+    return { cn: '干净细腻', en: 'clean fine detail' };
+  }
+
+  function reversePrompt(r){
+    var m = r.m;
+    var shot = shotName(m), asp = aspectName(m.aspect), lt = lightRead(m);
+    var tp = tempRead(m.warm), dof = dofRead(m), tx = texRead(m, r.soft);
+    var hexes = (m.colors || []).slice(0, 3).map(function(c){ return c.hex; });
+    var names = (m.colors || []).slice(0, 3).map(function(c){ return colorName(c.hex); });
+
+    var fc = [], fe = [];
+    if(m.box && m.W && m.H){
+      var cx = (m.box.x + m.box.w / 2) / m.W;
+      var hr = m.box.h / m.H;
+      if(cx < 0.42){ fc.push('主体偏左'); fe.push('subject placed left of center'); }
+      else if(cx > 0.58){ fc.push('主体偏右'); fe.push('subject placed right of center'); }
+      else { fc.push('主体居中'); fe.push('subject centered'); }
+      if(hr > 0.82){ fc.push('接近满幅'); fe.push('tight framing'); }
+      else if(hr < 0.45){ fc.push('留白多'); fe.push('wide margins'); }
+      else { fc.push('留白适中'); fe.push('balanced margins'); }
+    }
+
+    var cn = [shot.cn].concat(fc, [lt.cn, tp.cn, '主色 ' + names.join(' / '), dof.cn, tx.cn, asp.cn]).join(' · ');
+    var en = [shot.en + ' of [subject]'].concat(fe, [lt.en, lt.enFall, tp.en,
+      'color palette ' + hexes.join(' '), dof.en, tx.en, asp.en]).filter(Boolean).join(', ');
+    return { cn: cn, en: en, hexes: hexes, names: names };
+  }
+
+  // 重出：原提示词 + 必改项 + 现成反推 + 负面词，凑成一条能直接粘的
+  function reprompt(r){
+    var a = advice(r);
+    var must = a.filter(function(t){ return t.lv === 'must'; });
+    var neg = ['blurry', 'soft focus'];
+    if(r.over) neg.push('blown highlights', 'overexposed');
+    if(r.under) neg.push('crushed blacks', 'lost shadow detail');
+    if(r.noiseBad) neg.push('grainy', 'noise');
+    if(r.blockBad) neg.push('jpeg artifacts', 'compression blocks');
+    if(r.clipBad) neg.push('clipped channel', 'oversaturated');
+    if(r.castBad) neg.push('color cast');
+    if(r.light.code === 'bad') neg.push('contradictory lighting direction');
+    if(r.dupOf && r.dupOf.length) neg.push('duplicate composition');
+    if(r.soft) neg.push('low resolution', 'out of focus');
+    var rp = reversePrompt(r);
+    var lines = [];
+    lines.push(r.prompt ? r.prompt : '[这里放你原来的提示词]');
+    if(must.length){
+      lines.push('');
+      lines.push('按实测必改（' + must.length + ' 项）：');
+      must.forEach(function(t, i){ lines.push((i + 1) + '. ' + t.txt); });
+    }
+    lines.push('');
+    lines.push('按这张图实测补的结构描述：');
+    lines.push(rp.en);
+    lines.push('');
+    lines.push('Negative prompt: ' + neg.join(', '));
+    return lines.join('\n');
+  }
+
+  function rpBlock(r){
+    var rp = reversePrompt(r);
+    var sw = r.m.colors.slice(0, 3).map(function(c){
+      return '<span class="sw"><i style="background:' + c.hex + '"></i>' + c.hex + ' · ' + colorName(c.hex) + ' ' + (c.pct * 100).toFixed(0) + '%</span>';
+    }).join('');
+    return '<div class="rpbox">'
+      + '<div class="fixhead"><h3>提示词反推<span class="h3sub">九个维度全部由像素算出，主体留空位</span></h3>'
+      +   '<button class="mini" type="button" data-copy-en="1">复制 prompt</button></div>'
+      + '<p class="rpcn">' + esc(rp.cn) + '</p>'
+      + '<div class="swatches" style="margin-bottom:9px">' + sw + '</div>'
+      + '<div class="rpcode">' + esc(rp.en) + '</div>'
+      + '<div class="rpbar"><span class="tip">[subject] 换成你要画的对象；这段按实测特征写，改完重出就是往这张靠</span></div>'
+      + '</div>'
+      + '<div class="rpbox">'
+      + '<div class="fixhead"><h3>重出用 prompt<span class="h3sub">原提示词 + 必改项 + 负面词</span></h3>'
+      +   '<button class="mini" type="button" data-copy-re="1">复制</button></div>'
+      + '<div class="rpcode">' + esc(reprompt(r)) + '</div>'
+      + '</div>';
+  }
+
+  /* ================= 提示词体检：七个槽位 ================= */
+  var SLOTS = [
+    { k: 'subject', cn: '主体', need: '画面里是什么', re: /人|男|女|孩|老人|少女|少年|猫|狗|兽|龙|车|建筑|城|森林|山|海|花|树|机器人|战士|骑士|精灵|魔|神|马|鸟|鱼|船|飞机|肖像|portrait|man|woman|girl|boy|person|character|creature|cat|dog|car|building|city|forest|mountain|warrior|knight|robot|animal/i },
+    { k: 'pose', cn: '动作', need: '人物在做什么', re: /站|坐|躺|跑|走|回眸|侧身|俯身|举手|抱|握|跪|蹲|靠|standing|sitting|lying|running|walking|holding|leaning|kneeling/i },
+    { k: 'scene', cn: '环境', need: '背景或场地', re: /背景|场景|房间|街道|森林|树林|松林|林间|草原|沙漠|海边|湖边|山谷|城市|室内|室外|户外|天空|云|墙|雨|雪|background|scene|room|street|interior|outdoor|forest|desert|night|rain|sky/i },
+    { k: 'light', cn: '光线', need: '光从哪来、软还是硬', re: /光|逆光|侧光|柔光|灯光|阳光|月光|黄昏|清晨|窗光|营火|烛|照亮|light|lighting|sunlight|backlit|rim light|golden hour|window light/i },
+    { k: 'lens', cn: '镜头', need: '景别、焦段、视角', re: /镜头|特写|近景|中景|半身|全身|全景|俯拍|仰拍|广角|长焦|景深|虚化|shot|close-up|wide angle|telephoto|depth of field|35mm|50mm|85mm|lens/i },
+    { k: 'style', cn: '风格', need: '写实/插画/胶片哪个方向', re: /风格|电影|写实|插画|油画|水彩|赛博|复古|胶片|国风|动漫|style|cinematic|realistic|illustration|oil painting|anime|cyberpunk|film|vintage/i },
+    { k: 'quality', cn: '画质', need: '细节与锐度要求', re: /高清|细致|细节|锐|质感|8k|4k|masterpiece|high detail|sharp|quality|photorealistic|detailed/i }
+  ];
+  function checkSlots(text){
+    return SLOTS.map(function(s){
+      return { k: s.k, cn: s.cn, need: s.need, hit: s.re.test(String(text || '')) };
+    });
+  }
+  function isCN(text){
+    var cn = (String(text).match(/[\u4e00-\u9fa5]/g) || []).length;
+    return cn / Math.max(1, String(text).replace(/\s/g, '').length) > 0.15;
+  }
+  function suggestFor(k, r){
+    var m = r && r.m;
+    var lt = m ? lightRead(m) : null;
+    var ltCn = lt
+      ? (lt.strength === 'flat' ? '均匀平光' : ('主光来自' + lt.dirs.map(function(d){ return DIR_CN[d]; }).join('+') + (lt.strength === 'strong' ? '，光比大' : '，光比柔')))
+      : '左前方 45° 柔和窗光';
+    // cn / en 是「直接能拼进提示词的短语」，why 单独说明缺的是什么，两件事不能混
+    var map = {
+      subject: { cn: '一个明确主体', en: '[subject]', why: '没写画面里是什么' },
+      pose:    { cn: '站姿正视镜头', en: 'standing, facing camera', why: '没写动作姿态' },
+      scene:   { cn: '浅灰纯色背景', en: 'clean seamless background', why: '没写环境或背景' },
+      light:   { cn: ltCn,
+                 en: lt ? ('key light from ' + (lt.dirs.join('-') || 'soft') + ', ' + lt.strength + ' falloff') : 'soft window light from upper left',
+                 why: '没写光从哪来、软还是硬' },
+      lens:    { cn: '85mm 半身，浅景深', en: '85mm medium shot, shallow depth of field', why: '没写景别或焦段' },
+      style:   { cn: '写实摄影，轻微胶片颗粒', en: 'photorealistic photography, subtle film grain', why: '没写风格方向' },
+      quality: { cn: '高细节，布料与皮肤纹理清晰', en: 'high detail, sharp fabric and skin texture', why: '没写细节要求' }
+    };
+    return map[k] || { cn: k, en: k, why: '' };
+  }
+  function optimizePrompt(text, r){
+    var slots = checkSlots(text);
+    var miss = slots.filter(function(s){ return !s.hit; });
+    var cnMode = isCN(text);
+    var add = miss.map(function(s){ var d = suggestFor(s.k, r); return d[cnMode ? 'cn' : 'en']; });
+    var out = String(text).trim();
+    if(add.length) out = out.replace(/[，,；;、\s]+$/, '') + (cnMode ? '，' : ', ') + add.join(cnMode ? '；' : ', ');
+    return { slots: slots, miss: miss, add: add, text: out, cnMode: cnMode };
+  }
+
+  function optRender(){
+    var box = $('#optOut');
+    if(!box) return;
+    var txt = $('#optIn').value || '';
+    if(!txt.trim()){ toast('先贴一段提示词'); box.innerHTML = ''; $('#btnOptCopy').disabled = true; return; }
+    var active = null;
+    for(var i = 0; i < results.length; i++){
+      if(results[i].id === activeRId){ active = results[i]; break; }
+    }
+    if(!active && results.length) active = results[0];
+    var o = optimizePrompt(txt, active);
+    var cells = o.slots.map(function(s){
+      return '<div class="slot ' + (s.hit ? 'on' : 'off') + '" title="' + esc(s.need) + '">'
+        + '<div class="sk">' + s.cn + '</div>'
+        + '<div class="sv">' + (s.hit ? '有' : '缺') + '</div></div>';
+    }).join('');
+    var missLine = o.miss.length
+      ? '缺 ' + o.miss.map(function(s){ return s.cn + '（' + suggestFor(s.k, active).why + '）'; }).join('、')
+      : '七个槽位都写到了，没有明显缺项';
+    box.innerHTML = '<div class="slots">' + cells + '</div>'
+      + '<p class="rpcn" style="margin:0 0 8px">命中 <b>' + (7 - o.miss.length) + ' / 7</b> · ' + esc(missLine) + '</p>'
+      + '<div class="rpcode" id="optCode">' + esc(o.text) + '</div>';
+    $('#btnOptCopy').disabled = false;
+    $('#btnOptCopy').setAttribute('data-text', o.text);
+  }
+
+  // 提示词改了但图没变：只重算光位/一致性，不重跑整批
+  function rejudge(id){
+    var it = null, r = null, i;
+    for(i = 0; i < items.length; i++){ if(items[i].id === id){ it = items[i]; break; } }
+    for(i = 0; i < results.length; i++){ if(results[i].id === id){ r = results[i]; break; } }
+    if(!it || !it.metrics || !r){ toast('这张还没有分析结果'); return; }
+    r.prompt = it.prompt || '';
+    r.exp = parseLight(r.prompt);
+    r.light = judgeLight(r.exp, r.m);
+    r.kw = kwCheck(r.prompt, r.m);
+    activeRId = id;
+    render(percentile(results.map(function(x){ return x.m.sharp; }), sharpBase === 'p10' ? 0.10 : 0.25));
+    toast('已按新提示词重判光位');
   }
 
   function renderBatch(){
@@ -1445,6 +1802,7 @@
           if(nx && nx.classList.contains('detail')) nx.remove();
         });
         if(open || !row) return;
+        activeRId = id;
         tr.setAttribute('aria-expanded','true');
         var d = document.createElement('tr');
         d.className = 'detail';
@@ -1513,7 +1871,12 @@
       + '</div>'
       + advBlock(r)
       + kwBlock(r)
-      + fixBlock(r);
+      + fixBlock(r)
+      + rpBlock(r)
+      + '<div class="rpbar" style="margin:10px 0 0">'
+      +   '<button class="mini" type="button" data-rejudge="' + r.id + '">改完提示词？按新提示词重判</button>'
+      +   '<span class="tip">只重算光位和一致性，不重跑整批</span>'
+      + '</div>';
     // 预览图 + 框
     var stage = wrap.querySelector('.imgstage');
     var im = new Image();
@@ -1528,6 +1891,13 @@
       stage.appendChild(ov);
     };
     im.src = r.url;
+    im.style.cursor = 'zoom-in';
+    im.title = '点开按原始分辨率看图';
+    // 点图放大，要拦住冒泡，否则会顺带把这一行折起来
+    im.addEventListener('click', function(e){
+      e.stopPropagation();
+      openZoom(r.url, r.name);
+    });
     stage.appendChild(im);
 
     // 直方图
@@ -1543,6 +1913,29 @@
         e.stopPropagation();
         var a = advice(r);
         copyText(r.name + '\n' + a.map(function(t){ return '[' + (t.lv === 'must' ? '必改' : '建议') + '] ' + t.txt; }).join('\n'), '整改建议已复制');
+      });
+    }
+
+    // 反推 prompt / 重出 prompt 的复制
+    var cen = wrap.querySelector('[data-copy-en]');
+    if(cen){
+      cen.addEventListener('click', function(e){
+        e.stopPropagation();
+        copyText(reversePrompt(r).en, 'prompt 已复制，[subject] 记得换成你的主体');
+      });
+    }
+    var cre = wrap.querySelector('[data-copy-re]');
+    if(cre){
+      cre.addEventListener('click', function(e){
+        e.stopPropagation();
+        copyText(reprompt(r), '重出 prompt 已复制');
+      });
+    }
+    var rej = wrap.querySelector('[data-rejudge]');
+    if(rej){
+      rej.addEventListener('click', function(e){
+        e.stopPropagation();
+        rejudge(r.id);
       });
     }
 
@@ -1691,6 +2084,136 @@
     if(!results.length) return;
     download(buildMd(), 'genimg_eval_report.md', 'text/markdown;charset=utf-8');
     toast('报告已导出');
+  }
+
+  /* ---------------- 放大看图 ---------------- */
+  function bindZoom(){
+    var z = $('#zoom');
+    if(!z) return;
+    z.addEventListener('click', function(){ z.hidden = true; });
+    window.addEventListener('keydown', function(e){ if(e.key === 'Escape') z.hidden = true; });
+  }
+  function openZoom(url, name){
+    var z = $('#zoom');
+    if(!z || !url) return;
+    var im = z.querySelector('img');
+    im.src = url; im.alt = name || '放大预览';
+    z.hidden = false;
+  }
+
+  /* ---------------- 导出单文件网页报告 ----------------
+     目的：把这一批的图和结论打成一个 .html，双击就能看，直接发人也行。
+     图在本机重绘成 520px JPEG，13 张约 600KB，不依赖任何外部资源。 */
+  function stamp(){
+    var d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; };
+    return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes());
+  }
+  function itemImg(id){
+    for(var i = 0; i < items.length; i++){ if(items[i].id === id) return items[i].img; }
+    return null;
+  }
+  function thumbData(r, w){
+    return new Promise(function(res){
+      var src = itemImg(r.id);
+      if(!src){ res(''); return; }
+      function go(img){
+        try{
+          var nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
+          if(!nw || !nh){ res(''); return; }
+          var cw = Math.min(w, nw), ch = Math.max(1, Math.round(cw * nh / nw));
+          var cv = document.createElement('canvas');
+          cv.width = cw; cv.height = ch;
+          cv.getContext('2d').drawImage(img, 0, 0, cw, ch);
+          res(cv.toDataURL('image/jpeg', 0.72));
+        }catch(e){ res(''); }
+      }
+      if(src.complete && (src.naturalWidth || src.width)) go(src);
+      else { src.onload = function(){ go(src); }; src.onerror = function(){ res(''); }; }
+    });
+  }
+  function buildReportHtml(pairs){
+    var base = percentile(results.map(function(r){ return r.m.sharp; }), sharpBase === 'p10' ? .10 : .25);
+    var need = results.filter(isFlagged).length;
+    var cards = pairs.map(function(p){
+      var r = p.r, a = advice(r), rp = reversePrompt(r);
+      var tags = [];
+      if(r.lumaBad) tags.push('曝光越界');
+      if(r.over) tags.push('高光剪切');
+      if(r.under) tags.push('阴影剪切');
+      if(r.soft) tags.push('偏软');
+      if(r.sizeBad) tags.push('尺寸偏小');
+      if(r.clipBad) tags.push('通道溢出');
+      if(r.blockBad) tags.push('块痕');
+      if(r.noiseBad) tags.push('噪点高');
+      if(r.castBad) tags.push('色偏');
+      if(r.dupOf && r.dupOf.length) tags.push('近重复');
+      if(r.light.code === 'bad' || r.light.code === 'warn') tags.push('光位存疑');
+      if(!tags.length) tags.push('通过');
+      var tagHtml = tags.map(function(t){
+        return '<span class="t' + (t === '通过' ? ' ok' : '') + '">' + esc(t) + '</span>';
+      }).join('');
+      var fixes = a.length
+        ? '<ul>' + a.map(function(t){
+            return '<li><b>' + (t.lv === 'must' ? '必改' : '建议') + '</b> ' + esc(t.txt) + '</li>';
+          }).join('') + '</ul>'
+        : '<p class="dim">没有触发任何规则，可直接用。</p>';
+      var dl = '<dl>'
+        + '<dt>尺寸</dt><dd>' + r.m.naturalW + '×' + r.m.naturalH + '（' + fmt(r.m.aspect, 3) + '）</dd>'
+        + '<dt>亮度 / 剪切</dt><dd>' + fmt(r.m.mean, 1) + ' · 高光 ' + fmt(r.m.over, 2) + '% · 阴影 ' + fmt(r.m.under, 2) + '%</dd>'
+        + '<dt>清晰度</dt><dd>' + fmt(r.m.sharp, 0) + '（本批基准 ' + fmt(base, 0) + '）</dd>'
+        + '<dt>色温 / 色偏</dt><dd>' + fmt(r.m.warm, 3) + ' · ' + fmt(r.m.castMag, 3) + '</dd>'
+        + '<dt>噪点 / 块效应</dt><dd>' + fmt(r.m.noise, 2) + ' · ' + fmt(r.m.block, 2) + '×</dd>'
+        + '<dt>通道溢出</dt><dd>最大 ' + fmt(r.clipMax, 1) + '%</dd>'
+        + '<dt>景深比</dt><dd>' + fmt(r.m.depthRatio, 2) + '×</dd>'
+        + '<dt>光位</dt><dd>要求 ' + (r.exp.length ? esc(r.exp.map(function(e){ return DIR_CN[e] || e; }).join('+')) : '未填')
+          + ' / 实测 ' + esc(r.m.dirs.map(function(d){ return DIR_CN[d] || d; }).join('+')) + ' / ' + esc(r.light.text) + '</dd>'
+        + '</dl>';
+      return '<article>'
+        + (p.img ? '<div class="ph"><img src="' + p.img + '" alt="' + esc(r.name) + '"></div>' : '')
+        + '<div class="bd"><h3>' + esc(r.name) + ' ' + tagHtml + '</h3>'
+        + dl
+        + '<h4>整改</h4>' + fixes
+        + '<h4>反推 prompt</h4><pre>' + esc(rp.en) + '</pre>'
+        + (r.prompt ? '<h4>原提示词</h4><p class="dim">' + esc(r.prompt) + '</p>' : '')
+        + '</div></article>';
+    }).join('');
+    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+      + '<meta name="viewport" content="width=device-width,initial-scale=1">'
+      + '<title>生图评估报告 ' + stamp() + '</title><style>'
+      + 'body{margin:0;background:#f4f6f7;color:#191d21;font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}'
+      + 'header{padding:22px 26px;background:#fff;border-bottom:1px solid #e2e6e9}'
+      + 'h1{margin:0 0 6px;font-size:19px}'
+      + '.sum{font-size:13px;color:#5b6672}.sum b{color:#0f766e}'
+      + 'main{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;padding:18px 22px 40px;max-width:1500px;margin:0 auto}'
+      + 'article{background:#fff;border:1px solid #e2e6e9;border-radius:10px;overflow:hidden}'
+      + '.ph{background:#20262b}.ph img{display:block;width:100%;height:auto}'
+      + '.bd{padding:12px 14px 14px}h3{margin:0 0 8px;font-size:13.5px}'
+      + 'h4{margin:12px 0 4px;font-size:11.5px;color:#8b949e;font-weight:600;letter-spacing:.3px}'
+      + '.t{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:4px;background:#fbeceb;color:#a8231d;margin-left:4px;vertical-align:1px}'
+      + '.t.ok{background:#e8f5ee;color:#16794a}'
+      + 'dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12px}'
+      + 'dt{color:#8b949e}dd{margin:0}'
+      + 'ul{margin:0;padding-left:16px;font-size:12.5px}li{margin-bottom:3px}'
+      + 'li b{color:#a8231d;font-weight:600;margin-right:3px}'
+      + 'pre{white-space:pre-wrap;word-break:break-word;margin:0;background:#f7f9fa;border:1px solid #e2e6e9;border-radius:6px;padding:8px 9px;font:11.5px/1.6 ui-monospace,Consolas,monospace}'
+      + '.dim{color:#8b949e;font-size:12px;margin:0}'
+      + '@media print{body{background:#fff}main{display:block}article{break-inside:avoid;margin-bottom:12px}}'
+      + '</style></head><body><header><h1>生图评估报告</h1>'
+      + '<div class="sum">' + results.length + ' 张 · <b>' + need + ' 张需要处理</b> · 清晰度基准 ' + fmt(base, 0)
+      + ' · 生成于 ' + esc(new Date().toLocaleString('zh-CN')) + '<br>'
+      + '只含规则层指标，不含图文语义与人脸一致性；清晰度为长边 768 尺度，不能与桌面版绝对值比较。色阶台阶只报数值不判定。</div>'
+      + '</header><main>' + cards + '</main></body></html>';
+  }
+
+  function exportHtml(){
+    if(!results.length) return;
+    toast('正在生成网页报告…', 1600);
+    var list = results.slice();
+    Promise.all(list.map(function(r){ return thumbData(r, 520); })).then(function(imgs){
+      var pairs = list.map(function(r, i){ return { r: r, img: imgs[i] }; });
+      download(buildReportHtml(pairs), '生图评估报告_' + stamp() + '.html', 'text/html;charset=utf-8');
+      toast('网页报告已导出，单个文件可直接发人');
+    }).catch(function(){ toast('报告生成失败，换 CSV 试试'); });
   }
 
   /* ---------------- 一句话结论 ---------------- */
@@ -1896,6 +2419,17 @@
   }
 
   function loadSamples(){
+    // 再点一次不该累加：先把上一轮的素材和结果清掉，否则 3 张会变 6 张、9 张
+    if(running){ toast('正在分析，等这一轮跑完'); return; }
+    items = []; results = []; dupGroups = []; lastKey = ''; activeRId = null;
+    el.body.hidden = true; el.empty.hidden = false; el.tbody.innerHTML = '';
+    if(el.batch) el.batch.hidden = true;
+    $('#btnCsv').disabled = true; $('#btnMd').disabled = true;
+    if($('#btnSheet')) $('#btnSheet').disabled = true;
+    if($('#btnHtml')) $('#btnHtml').disabled = true;
+    el.prog.classList.remove('on');
+    el.prog.firstElementChild.style.width = '0%';
+    el.status.textContent = '';
     var prompts = [
       '一名西部男性，近景，柔和窗光从左前方照入，浅灰背景',
       '一名西部男性，半身，营火暖光从下方照亮面部，夜色偏冷',
@@ -1966,9 +2500,13 @@
   $('#btnClear').addEventListener('click', function(){
     items.forEach(function(x){ if(String(x.url).indexOf('blob:') === 0) URL.revokeObjectURL(x.url); });
     items = []; results = []; lastKey = ''; running = false;
+    dupGroups = []; batchStat = { lumaSpread: 0, castMean: 0, castMax: 0 }; activeRId = null;
     renderList(); syncRunBtn();
     el.body.hidden = true; el.empty.hidden = false;
     el.tbody.innerHTML = '';
+    if(el.batch) el.batch.hidden = true;
+    if($('#optOut')) $('#optOut').innerHTML = '';
+    if($('#btnOptCopy')){ $('#btnOptCopy').disabled = true; $('#btnOptCopy').removeAttribute('data-text'); }
     el.tblCap.textContent = '点击任意一行看直方图、主色和光位图。';
     el.sCount.innerHTML = '0<small>张</small>';
     el.sBad.innerHTML = '0<small>张</small>';
@@ -1979,12 +2517,27 @@
     setOnlyBad(false);
     $('#btnCsv').disabled = true; $('#btnMd').disabled = true;
     if($('#btnSheet')) $('#btnSheet').disabled = true;
+    if($('#btnHtml')) $('#btnHtml').disabled = true;
     el.status.textContent = '';
   });
   $('#btnCsv').addEventListener('click', exportCsv);
   $('#btnMd').addEventListener('click', exportMd);
   $('#btnOnly').addEventListener('click', function(){ setOnlyBad(!onlyBad); });
   $('#btnSheet').addEventListener('click', exportSheet);
+  $('#btnHtml').addEventListener('click', exportHtml);
+  bindZoom();
+  $('#btnOpt').addEventListener('click', optRender);
+  $('#btnOptCopy').addEventListener('click', function(){
+    var t = this.getAttribute('data-text') || '';
+    if(!t){ toast('先点一次「体检这段提示词」'); return; }
+    copyText(t, '改写版已复制');
+  });
+  // Ctrl / Cmd + Enter 直接开跑；焦点在输入框里也不拦，省得来回点
+  window.addEventListener('keydown', function(e){
+    if((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.keyCode === 13)){
+      if(!el.run.disabled && !running){ e.preventDefault(); run(); }
+    }
+  });
 
   function setBase(which){
     sharpBase = which;
@@ -1992,7 +2545,11 @@
     $('#p25').setAttribute('aria-pressed', String(which === 'p25'));
     if(results.length){
       var base = percentile(results.map(function(r){ return r.m.sharp; }), which === 'p10' ? .10 : .25);
-      results.forEach(function(r){ r.soft = r.m.sharp < base; });
+      // flatBad 必须跟着重算：只改 soft 会让「景深比」格子和建议等级停留在旧基准上
+      results.forEach(function(r){
+        r.soft = r.m.sharp < base;
+        r.flatBad = r.soft && r.m.depthRatio < DEPTH_FLAT;
+      });
       render(base);
     }
   }
