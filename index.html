@@ -337,6 +337,23 @@
   .altlinks{display:flex; flex-direction:column; gap:2px; margin-top:14px; padding-top:12px; border-top:1px dashed var(--line)}
   .runrow{display:flex; align-items:center; gap:10px; margin-top:14px; padding-top:12px; border-top:1px dashed var(--line)}
   .runrow .status{margin:0; flex:1 1 auto; font-size:12px}
+  /* 每张图「查什么」：默认全查，可逐张改 */
+  .scope{margin:1px 0 3px}
+  .scopebtn{
+    background:none; border:0; padding:0; font:11.5px/1.55 inherit; color:var(--accent);
+    cursor:pointer; text-align:left; border-radius:3px;
+  }
+  .scopebtn:hover{text-decoration:underline}
+  .scopebtn:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+  .scopepanel{
+    display:grid; grid-template-columns:1fr 1fr; gap:3px 10px; margin:5px 0 6px;
+    padding:7px 9px; border:1px dashed var(--line); border-radius:6px;
+    font-size:11.5px; color:var(--sub); background:#fbfcfc;
+  }
+  .scopepanel label{display:flex; align-items:center; gap:4px; cursor:pointer; line-height:1.5}
+  .scopepanel input{margin:0; accent-color:var(--accent)}
+  .scope-note{grid-column:1/-1; color:#9aa5ad; font-size:11px; margin-top:2px}
+  .scopemini{display:block; font-size:10.5px; line-height:1.4; color:#9aa5ad; margin-top:1px}
   .linkbtn{
     background:none; border:0; padding:4px 0; text-align:left; font:12px/1.65 inherit;
     color:var(--accent); cursor:pointer; border-radius:4px;
@@ -814,10 +831,24 @@
     if(key === lastKey){ updateThumbs(); return; }   // 同一批素材，不重建 DOM，避免输入框失焦
     lastKey = key;
     el.list.innerHTML = items.map(function(it){
+      var ck = checksOf(it);
+      var scopeTxt = ck.length === CHECK_GROUPS.length
+        ? '全部 ' + CHECK_GROUPS.length + ' 项'
+        : (ck.length ? ck.map(function(k){ return groupName(k); }).join(' · ') : '未选（不查）');
       return '<div class="file" data-id="' + it.id + '">'
         + '<div class="thumb" data-thumb="' + it.id + '">' + thumbInner(it) + '</div>'
         + '<div class="meta">'
         +   '<div class="name" title="' + esc(it.file.name) + '">' + esc(it.file.name) + '</div>'
+        +   '<div class="scope">'
+        +     '<button class="scopebtn" data-scope="' + it.id + '" aria-expanded="false">查：' + esc(scopeTxt) + ' ▾</button>'
+        +     '<div class="scopepanel" data-panel="' + it.id + '" hidden>'
+        +       CHECK_GROUPS.map(function(g){
+                  return '<label><input type="checkbox" data-ck="' + g.k + '"'
+                    + (ck.indexOf(g.k) >= 0 ? ' checked' : '') + '> ' + g.t + '</label>';
+                }).join('')
+        +       '<span class="scope-note">只查勾中的项；改完会按新范围重算。</span>'
+        +     '</div>'
+        +   '</div>'
         +   '<textarea rows="3" data-prompt="' + it.id + '" placeholder="贴入这张图的生成提示词（可选）" aria-label="提示词：' + esc(it.file.name) + '">' + esc(it.prompt) + '</textarea>'
         + '</div>'
         + '<button class="sm danger" data-del="' + it.id + '" aria-label="移除 ' + esc(it.file.name) + '">移除</button>'
@@ -832,6 +863,69 @@
     Array.prototype.forEach.call(el.list.querySelectorAll('[data-del]'), function(b){
       b.addEventListener('click', function(){ removeItem(+b.getAttribute('data-del')); });
     });
+
+    // 展开/收起「查什么」
+    Array.prototype.forEach.call(el.list.querySelectorAll('[data-scope]'), function(b){
+      b.addEventListener('click', function(){
+        var p = el.list.querySelector('[data-panel="' + b.getAttribute('data-scope') + '"]');
+        if(!p) return;
+        var open = p.hidden;
+        p.hidden = !open;
+        b.setAttribute('aria-expanded', String(open));
+        b.textContent = b.textContent.replace(/ [▴▾]$/, '') + (open ? ' ▴' : ' ▾');
+      });
+    });
+
+    // 勾选即生效：更新这张图的范围，已有结果就按新范围重算
+    Array.prototype.forEach.call(el.list.querySelectorAll('[data-ck]'), function(cb){
+      cb.addEventListener('change', function(){
+        var host = cb.closest('.file');
+        var id = host ? +host.getAttribute('data-id') : 0;
+        var it = items.find(function(x){ return x.id === id; });
+        if(!it) return;
+        var box = cb.closest('.scopepanel');
+        it.checks = Array.prototype.map.call(box.querySelectorAll('[data-ck]'), function(c){
+          return c.checked ? c.getAttribute('data-ck') : null;
+        }).filter(Boolean);
+        var btn = host.querySelector('[data-scope]');
+        if(btn){
+          var ck = checksOf(it);
+          var txt = ck.length === CHECK_GROUPS.length ? '全部 ' + CHECK_GROUPS.length + ' 项'
+            : (ck.length ? ck.map(groupName).join(' · ') : '未选（不查）');
+          btn.textContent = '查：' + txt + ' ▴';
+        }
+        if(ck2HasNone(it)) toast('这张没勾任何项，不会参与判定');
+        if(results.length) run(); else scheduleAutoRun();
+      });
+    });
+  }
+
+  // ---------------- 每张图查什么 ----------------
+  var CHECK_GROUPS = [
+    { k:'exp',     t:'曝光' },
+    { k:'sharp',   t:'清晰度' },
+    { k:'light',   t:'光位' },
+    { k:'size',    t:'尺寸' },
+    { k:'color',   t:'颜色' },
+    { k:'quality', t:'画质' },
+    { k:'dup',     t:'重复' }
+  ];
+  function groupName(k){
+    for(var i = 0; i < CHECK_GROUPS.length; i++){ if(CHECK_GROUPS[i].k === k) return CHECK_GROUPS[i].t; }
+    return k;
+  }
+  // 没动过（undefined/null）＝全部；用户动过就是数组，可能为空（= 这张不查）
+  function checksOf(it){
+    if(!it || !Array.isArray(it.checks)) return CHECK_GROUPS.map(function(g){ return g.k; });
+    return it.checks;
+  }
+  function ck2HasNone(it){
+    return !!(it && Array.isArray(it.checks) && it.checks.length === 0);
+  }
+  // r 上没有 checks 字段时按全部算
+  function hasCheck(r, k){
+    if(!r || !Array.isArray(r.checks)) return true;
+    return r.checks.indexOf(k) >= 0;
   }
   var lastKey = '';
   function thumbInner(it){
@@ -1428,6 +1522,7 @@
       var clipMax = Math.max(m.clipR, m.clipG, m.clipB);
       return {
         id: x.id, name: x.file.name, url: x.url, prompt: x.prompt || '',
+        checks: Array.isArray(x.checks) ? x.checks.slice() : null,
         m: m, exp: exp, light: jl, sizeBad: sizeBad,
         over: m.over >= HARD_OVER, under: m.under >= HARD_UNDER,
         lumaBad: m.mean < LUMA_LO || m.mean > LUMA_HI,
@@ -1502,10 +1597,15 @@
   /* ---------------- 渲染 ---------------- */
   var onlyBad = false;
   function isFlagged(r){
-    return !!(r.lumaBad || r.over || r.under || r.soft || r.sizeBad
-      || r.blockBad || r.noiseBad || r.clipBad || r.castBad
-      || (r.dupOf && r.dupOf.length)
-      || (r.light && (r.light.code === 'bad' || r.light.code === 'warn')));
+    return !!(
+      (hasCheck(r,'exp')     && (r.lumaBad || r.over || r.under)) ||
+      (hasCheck(r,'sharp')   && r.soft) ||
+      (hasCheck(r,'light')   && r.light && (r.light.code === 'bad' || r.light.code === 'warn')) ||
+      (hasCheck(r,'size')    && r.sizeBad) ||
+      (hasCheck(r,'color')   && (r.clipBad || r.castBad)) ||
+      (hasCheck(r,'quality') && (r.blockBad || r.noiseBad)) ||
+      (hasCheck(r,'dup')     && r.dupOf && r.dupOf.length)
+    );
   }
 
   // 每条系统只报"哪里不对"，这里负责回答"那要怎么改"。
@@ -1515,27 +1615,27 @@
     var out = [];
     function add(lv, txt){ out.push({ lv: lv, txt: txt }); }
 
-    if(r.lumaBad){
+    if(hasCheck(r,'exp') && r.lumaBad){
       add('must', r.m.mean < LUMA_LO
         ? '整体偏暗（均值 ' + fmt(r.m.mean,1) + ' < ' + LUMA_LO + '）：先确认不是大面积死黑背景撑低均值；提示词加环境光/补光，后期抬阴影，别只拉中间调'
         : '整体偏亮（均值 ' + fmt(r.m.mean,1) + ' > ' + LUMA_HI + '）：收一档曝光，压高光，去掉 high key / overexposed');
     }
-    if(r.over) add('must', '高光剪切 ' + fmt(r.m.over,2) + '% ≥ ' + HARD_OVER + '%：减少纯白受光面（白墙、金属、灯泡直射），负向加 blown highlights, overexposed');
-    if(r.under) add('must', '阴影剪切 ' + fmt(r.m.under,2) + '% ≥ ' + HARD_UNDER + '%：负向加 crushed blacks；提示词加 detail in shadows；或后期单独提亮暗部');
-    if(r.clipBad) add('must', '单通道溢出 R ' + fmt(r.m.clipR,2) + '% / G ' + fmt(r.m.clipG,2) + '% / B ' + fmt(r.m.clipB,2)
+    if(hasCheck(r,'exp') && r.over) add('must', '高光剪切 ' + fmt(r.m.over,2) + '% ≥ ' + HARD_OVER + '%：减少纯白受光面（白墙、金属、灯泡直射），负向加 blown highlights, overexposed');
+    if(hasCheck(r,'exp') && r.under) add('must', '阴影剪切 ' + fmt(r.m.under,2) + '% ≥ ' + HARD_UNDER + '%：负向加 crushed blacks；提示词加 detail in shadows；或后期单独提亮暗部');
+    if(hasCheck(r,'color') && r.clipBad) add('must', '单通道溢出 R ' + fmt(r.m.clipR,2) + '% / G ' + fmt(r.m.clipG,2) + '% / B ' + fmt(r.m.clipB,2)
       + '%（≥ ' + CLIP_CH_HI + '%）：某个通道先爆，肤色和纯色块会偏。降该色饱和，或后期按通道压回 250 以下');
-    if(r.soft) add(r.flatBad ? 'must' : 'opt', '清晰度 ' + fmt(r.m.sharp,0) + ' 低于本批基准 ' + fmt(sharpBaseVal,0) + '：主体描述加材质与边缘（fabric weave、skin pores、sharp focus），改用 hires fix 重出，不要靠放大'
+    if(hasCheck(r,'sharp') && r.soft) add(r.flatBad ? 'must' : 'opt', '清晰度 ' + fmt(r.m.sharp,0) + ' 低于本批基准 ' + fmt(sharpBaseVal,0) + '：主体描述加材质与边缘（fabric weave、skin pores、sharp focus），改用 hires fix 重出，不要靠放大'
       + (r.flatBad ? '。中心/全图清晰度比 ' + fmt(r.m.depthRatio,2) + ' ≈ 1，不是浅景深，是全图糊' : ''));
-    if(r.blockBad) add('opt', '8px 边界梯度比 ' + fmt(r.m.block,2) + ' > ' + BLOCK_HI + '：有 JPEG 块痕迹，多半二次压缩或低质量重存。换 PNG 或质量 ≥95 重出');
-    if(r.noiseBad) add('opt', '噪点 σ ' + fmt(r.m.noise,2) + ' > ' + NOISE_HI + '：暗部颗粒过重。降 CFG，负向加 grainy, noise, film grain');
-    if(r.castBad) add('opt', '灰度世界偏移 ' + fmt(r.m.castMag,3) + ' > ' + CAST_HI + '：整体偏色。核对提示词里的色温词（暖光/冷光/黄金时刻）是否与目标冲突，后期按灰点校正');
-    if(r.dupOf && r.dupOf.length) add('must', '与本批「' + r.dupOf.join('」「') + '」近乎重复（pHash 汉明距离 ≤ ' + DUP_HAM + '）：同一次生成里挑一张，重复的不要一起交');
-    if(r.sizeBad) add('must', '尺寸 ' + r.m.naturalW + '×' + r.m.naturalH + ' 偏小：按目标平台边长重出，别靠放大');
-    if(r.light && r.light.code === 'bad'){
+    if(hasCheck(r,'quality') && r.blockBad) add('opt', '8px 边界梯度比 ' + fmt(r.m.block,2) + ' > ' + BLOCK_HI + '：有 JPEG 块痕迹，多半二次压缩或低质量重存。换 PNG 或质量 ≥95 重出');
+    if(hasCheck(r,'quality') && r.noiseBad) add('opt', '噪点 σ ' + fmt(r.m.noise,2) + ' > ' + NOISE_HI + '：暗部颗粒过重。降 CFG，负向加 grainy, noise, film grain');
+    if(hasCheck(r,'color') && r.castBad) add('opt', '灰度世界偏移 ' + fmt(r.m.castMag,3) + ' > ' + CAST_HI + '：整体偏色。核对提示词里的色温词（暖光/冷光/黄金时刻）是否与目标冲突，后期按灰点校正');
+    if(hasCheck(r,'dup') && r.dupOf && r.dupOf.length) add('must', '与本批「' + r.dupOf.join('」「') + '」近乎重复（pHash 汉明距离 ≤ ' + DUP_HAM + '）：同一次生成里挑一张，重复的不要一起交');
+    if(hasCheck(r,'size') && r.sizeBad) add('must', '尺寸 ' + r.m.naturalW + '×' + r.m.naturalH + ' 偏小：按目标平台边长重出，别靠放大');
+    if(hasCheck(r,'light') && r.light && r.light.code === 'bad'){
       add('must', '光位与提示词不符（要求 ' + (r.exp && r.exp.length ? r.exp.map(function(e){ return ({left:'左',right:'右',top:'上',bottom:'下',low:'低角度',even:'均匀',back:'逆光',side:'侧光'})[e] || e; }).join('、') : '未填')
         + '，实测 ' + r.m.dirs.map(function(d){ return DIR_CN[d] || d; }).join('+')
         + '）：把光位写成主句，例如「左前方 45° 侧光，右侧留阴影」，删掉方向冲突的词');
-    } else if(r.light && r.light.code === 'warn'){
+    } else if(hasCheck(r,'light') && r.light && r.light.code === 'warn'){
       add('opt', '光位有侧向分量但没形成明确方向（实测 ' + r.m.dirs.map(function(d){ return DIR_CN[d] || d; }).join('+') + '）：想要硬侧光就写明光源方位和光比，想要平光就写「均匀柔光、无明显方向」');
     }
     return out;
@@ -1598,18 +1698,20 @@
   }
 
   function shortNext(r){
-    if(r.clipBad) return '压通道';
-    if(r.dupOf && r.dupOf.length) return '去掉重复';
-    if(r.lumaBad) return '调曝光';
-    if(r.over) return '降高光';
-    if(r.under) return '抬暗部';
-    if(r.soft) return '重出更清晰';
-    if(r.light.code === 'bad') return '改光位词';
-    if(r.blockBad) return '换无损';
-    if(r.noiseBad) return '降噪';
-    if(r.castBad) return '校色偏';
-    if(r.light.code === 'warn') return '明确光向';
-    if(r.sizeBad) return '换尺寸';
+    if(hasCheck(r,'color') && r.clipBad) return '压通道';
+    if(hasCheck(r,'dup') && r.dupOf && r.dupOf.length) return '去掉重复';
+    if(hasCheck(r,'exp')){
+      if(r.lumaBad) return '调曝光';
+      if(r.over) return '降高光';
+      if(r.under) return '抬暗部';
+    }
+    if(hasCheck(r,'sharp') && r.soft) return '重出更清晰';
+    if(hasCheck(r,'light') && r.light.code === 'bad') return '改光位词';
+    if(hasCheck(r,'quality') && r.blockBad) return '换无损';
+    if(hasCheck(r,'quality') && r.noiseBad) return '降噪';
+    if(hasCheck(r,'color') && r.castBad) return '校色偏';
+    if(hasCheck(r,'light') && r.light.code === 'warn') return '明确光向';
+    if(hasCheck(r,'size') && r.sizeBad) return '换尺寸';
     return '';
   }
 
@@ -1915,31 +2017,37 @@
 
     var rows = list.map(function(r){
       var tags = [];
-      if(r.lumaBad) tags.push('<span class="tag bad">曝光越界</span>');
-      if(r.over) tags.push('<span class="tag warn">高光剪切</span>');
-      if(r.under) tags.push('<span class="tag warn">阴影剪切</span>');
-      if(r.soft) tags.push('<span class="tag warn">偏软</span>');
-      if(r.sizeBad) tags.push('<span class="tag warn">尺寸偏小</span>');
-      if(r.clipBad) tags.push('<span class="tag bad">通道溢出</span>');
+      if(hasCheck(r,'exp')){
+        if(r.lumaBad) tags.push('<span class="tag bad">曝光越界</span>');
+        if(r.over) tags.push('<span class="tag warn">高光剪切</span>');
+        if(r.under) tags.push('<span class="tag warn">阴影剪切</span>');
+      }
+      if(hasCheck(r,'sharp') && r.soft) tags.push('<span class="tag warn">偏软</span>');
+      if(hasCheck(r,'size') && r.sizeBad) tags.push('<span class="tag warn">尺寸偏小</span>');
+      if(hasCheck(r,'color') && r.clipBad) tags.push('<span class="tag bad">通道溢出</span>');
       // 进阶项合并成一个计数，逐项展开在详情里，避免判定列被撑宽
       var techN = 0;
-      if(r.dupOf && r.dupOf.length) techN++;
-      if(r.blockBad) techN++;
-      if(r.noiseBad) techN++;
-      if(r.castBad) techN++;
+      if(hasCheck(r,'dup') && r.dupOf && r.dupOf.length) techN++;
+      if(hasCheck(r,'quality') && r.blockBad) techN++;
+      if(hasCheck(r,'quality') && r.noiseBad) techN++;
+      if(hasCheck(r,'color') && r.castBad) techN++;
       if(techN) tags.push('<span class="tag warn" title="块痕/噪点/偏色/近重复，点开看具体值">技术 ' + techN + ' 项</span>');
-      if(!tags.length) tags.push('<span class="tag ok">画质通过</span>');
+      if(!tags.length){
+        var fullRange = !Array.isArray(r.checks) || r.checks.length === CHECK_GROUPS.length;
+        tags.push('<span class="tag ok">' + (fullRange ? '画质通过' : '选中项通过') + '</span>');
+      }
 
-      var lightTag = r.light.code === 'ok' ? '<span class="tag ok">' + r.light.text + '</span>'
+      var lightTag = !hasCheck(r,'light') ? '<span class="tag na">未查</span>'
+                   : r.light.code === 'ok' ? '<span class="tag ok">' + r.light.text + '</span>'
                    : r.light.code === 'bad' ? '<span class="tag bad">' + r.light.text + '</span>'
                    : r.light.code === 'warn' ? '<span class="tag warn">' + r.light.text + '</span>'
                    : '<span class="tag na">' + r.light.text + '</span>';
 
       // 判为不符时 tag 里已经写了"实测 X"，前面不再重复列方向
-      var dirTxt = r.light.code === 'bad' ? '' : r.m.dirs.map(function(d){ return DIR_CN[d] || d; }).join('+');
+      var dirTxt = (r.light.code === 'bad' || !hasCheck(r,'light')) ? '' : r.m.dirs.map(function(d){ return DIR_CN[d] || d; }).join('+');
 
       return '<tr data-id="' + r.id + '" aria-expanded="false" tabindex="0">'
-        + '<td class="name" title="' + esc(r.name) + '">' + esc(r.name) + '</td>'
+        + '<td class="name" title="' + esc(r.name) + '">' + esc(r.name) + scopeMini(r) + '</td>'
         + '<td>' + r.m.naturalW + '×' + r.m.naturalH + '</td>'
         + '<td>' + fmt(r.m.aspect, 3) + '</td>'
         + '<td class="num">' + fmt(r.m.mean, 1) + '</td>'
@@ -2387,22 +2495,32 @@
     return s.length > 10 ? s.slice(0, 10) + '…' : s;
   }
 
+  // 表格里每行标出这张查了什么，省得回头问"它到底查了没有"
+  function scopeMini(r){
+    if(!Array.isArray(r.checks)) return '<span class="scopemini">查全部</span>';
+    if(!r.checks.length) return '<span class="scopemini">未查</span>';
+    if(r.checks.length === CHECK_GROUPS.length) return '<span class="scopemini">查全部</span>';
+    return '<span class="scopemini">查 ' + r.checks.map(groupName).join('/') + '</span>';
+  }
+
   // 把指标翻译成「哪里不对 + 怎么改」，不出现阈值和参数名
   function plainIssues(r){
     var a = [];
-    if(r.lumaBad) a.push(r.m.mean < LUMA_LO
-      ? ['画面偏暗', '重出时加环境光，或在后期抬阴影']
-      : ['画面过亮', '收一档曝光，压高光']);
-    if(r.over)   a.push(['高光死白', '别让白墙、金属、灯直射；负向加 blown highlights']);
-    if(r.under)  a.push(['暗部死黑', '负向加 crushed blacks，提示词加 detail in shadows']);
-    if(r.clipBad) a.push(['某个颜色爆了', '降该色饱和，把通道压回 250 以下']);
-    if(r.soft)   a.push([r.flatBad ? '全图发糊' : '细节偏软', '主体描述加材质与边缘，重出时开高清修复，别靠放大']);
-    if(r.sizeBad) a.push(['尺寸不够', '按目标平台边长重出，别放大']);
-    if(r.light && r.light.code === 'bad') a.push(['光位跟要求不一样', '把光位写成主句，例如「左前方 45° 侧光，右侧留阴影」']);
-    if(r.dupOf && r.dupOf.length) a.push(['跟本批另一张重复', '同一次生成里挑一张，重复的别一起交']);
-    if(r.noiseBad) a.push(['暗部噪点多', '降 CFG，负向加 grainy, noise']);
-    if(r.castBad)  a.push(['整体偏色', '核对色温词，后期按灰点校正']);
-    if(r.blockBad) a.push(['有压缩块痕迹', '换 PNG 或质量 ≥95 重存']);
+    if(hasCheck(r,'exp')){
+      if(r.lumaBad) a.push(r.m.mean < LUMA_LO
+        ? ['画面偏暗', '重出时加环境光，或在后期抬阴影']
+        : ['画面过亮', '收一档曝光，压高光']);
+      if(r.over)   a.push(['高光死白', '别让白墙、金属、灯直射；负向加 blown highlights']);
+      if(r.under)  a.push(['暗部死黑', '负向加 crushed blacks，提示词加 detail in shadows']);
+    }
+    if(hasCheck(r,'color') && r.clipBad) a.push(['某个颜色爆了', '降该色饱和，把通道压回 250 以下']);
+    if(hasCheck(r,'sharp') && r.soft) a.push([r.flatBad ? '全图发糊' : '细节偏软', '主体描述加材质与边缘，重出时开高清修复，别靠放大']);
+    if(hasCheck(r,'size') && r.sizeBad) a.push(['尺寸不够', '按目标平台边长重出，别放大']);
+    if(hasCheck(r,'light') && r.light && r.light.code === 'bad') a.push(['光位跟要求不一样', '把光位写成主句，例如「左前方 45° 侧光，右侧留阴影」']);
+    if(hasCheck(r,'dup') && r.dupOf && r.dupOf.length) a.push(['跟本批另一张重复', '同一次生成里挑一张，重复的别一起交']);
+    if(hasCheck(r,'quality') && r.noiseBad) a.push(['暗部噪点多', '降 CFG，负向加 grainy, noise']);
+    if(hasCheck(r,'color') && r.castBad)  a.push(['整体偏色', '核对色温词，后期按灰点校正']);
+    if(hasCheck(r,'quality') && r.blockBad) a.push(['有压缩块痕迹', '换 PNG 或质量 ≥95 重存']);
     return a;
   }
 
